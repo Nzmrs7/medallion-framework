@@ -1,0 +1,48 @@
+# Bronze: ListenBrainz individual listens (GET /1/user/{user_name}/listens)
+# One landing file = one API page of up to 1000 listens; bronze = one row per listen.
+entity: listenbrainz_user_listens
+source_system: listenbrainz_api
+format: json
+record_path: payload.listens
+
+# target column: JSON path inside each record. Every value is stored as a string;
+# arrays and objects are stored as JSON strings. Typing happens in silver.
+columns:
+  user_name: user_name
+  listened_at: listened_at
+  inserted_at: inserted_at
+  recording_msid: recording_msid
+  artist_name: track_metadata.artist_name
+  track_name: track_metadata.track_name
+  release_name: track_metadata.release_name
+  # ListenBrainz's own MusicBrainz match (absent when unmatched)
+  mapped_recording_mbid: track_metadata.mbid_mapping.recording_mbid
+  mapped_recording_name: track_metadata.mbid_mapping.recording_name
+  mapped_release_mbid: track_metadata.mbid_mapping.release_mbid
+  mapped_release_group_mbid: track_metadata.mbid_mapping.release_group_mbid
+  mapped_artist_mbids: track_metadata.mbid_mapping.artist_mbids
+  # What the user's scrobbler sent: free-form and unvalidated
+  submitted_recording_mbid: track_metadata.additional_info.recording_mbid
+  submitted_release_mbid: track_metadata.additional_info.release_mbid
+  submitted_artist_mbids: track_metadata.additional_info.artist_mbids
+  duration_ms: track_metadata.additional_info.duration_ms
+  duration: track_metadata.additional_info.duration
+  submission_client: track_metadata.additional_info.submission_client
+  music_service: track_metadata.additional_info.music_service
+
+# Every field not mapped above is kept here, so new API fields are never lost.
+extra_column: _extra
+
+checks:
+  # A non-empty file that yields no records means the payload structure changed.
+  fail_on_zero_records: true
+  # Paths that are expected in every record. Missing everywhere in a file → fail.
+  required_paths:
+    - user_name
+    - listened_at
+    - recording_msid
+    - track_metadata.artist_name
+    - track_metadata.track_name
+  # Free-form, client-supplied data: new or missing keys here are normal, not drift.
+  ignore_drift_under:
+    - track_metadata.additional_info

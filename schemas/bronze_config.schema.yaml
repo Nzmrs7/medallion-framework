@@ -1,0 +1,57 @@
+# JSON Schema (written in YAML) for config/bronze/*.yaml. Validated in CI.
+$schema: "https://json-schema.org/draft/2020-12/schema"
+title: Bronze config
+type: object
+additionalProperties: false
+required: [entity, source_system, format, columns]
+properties:
+  entity:
+    description: "<source>_<entity>; equals the landing folder name and the bronze table name"
+    type: string
+    pattern: "^[a-z][a-z0-9]*_[a-z0-9_]+$"
+  source_system:
+    description: Value written to the source_system column, e.g. listenbrainz_api
+    type: string
+    pattern: "^[a-z][a-z0-9_]*$"
+  format:
+    enum: [json, jsonl, csv, parquet]
+  landing_folders:
+    description: >-
+      Landing folders to read. Defaults to [entity]. Only needed to also read legacy
+      folders written before the naming convention.
+    type: array
+    minItems: 1
+    items: {type: string, pattern: "^[a-z][a-z0-9_]*$"}
+  record_path:
+    description: Dot path to the list of records inside a JSON file (json format only)
+    type: string
+    minLength: 1
+  options:
+    description: Reader options, e.g. CSV header, delimiter, encoding
+    type: object
+  columns:
+    description: "Target column name: source path (JSON) or header (CSV)"
+    type: object
+    minProperties: 1
+    propertyNames: {pattern: "^[a-z][a-z0-9_]*$"}
+    additionalProperties: {type: string, minLength: 1}
+  extra_column:
+    description: Column that keeps every unmapped field
+    type: string
+    pattern: "^_[a-z][a-z0-9_]*$"
+  checks:
+    type: object
+    additionalProperties: false
+    properties:
+      fail_on_zero_records: {type: boolean}
+      required_paths:
+        type: array
+        items: {type: string, minLength: 1}
+      ignore_drift_under:
+        type: array
+        items: {type: string, minLength: 1}
+allOf:
+  - if: {properties: {format: {const: json}}}
+    then: {required: [record_path]}
+  - if: {properties: {format: {not: {const: json}}}}
+    then: {not: {required: [record_path]}}
