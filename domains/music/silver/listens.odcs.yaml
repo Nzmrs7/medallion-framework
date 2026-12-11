@@ -1,0 +1,57 @@
+# Silver: one row per song played by one user. Open Data Contract Standard (ODCS) v3.1.0.
+# Native fields: columns, types, primary key, quality. customProperties: engine settings only.
+apiVersion: v3.1.0
+kind: DataContract
+id: music-silver-listens
+name: listens
+version: "0.1.0"
+status: draft
+description:
+  purpose: Individual listens by the tracked user panel, typed, validated and deduplicated.
+
+schema:
+  - name: listens
+    physicalName: silver.listens
+    logicalType: object
+    properties:
+      - {name: user_name,        logicalType: string,    required: true, primaryKey: true, primaryKeyPosition: 1}
+      - {name: listened_at,      logicalType: timestamp, required: true, primaryKey: true, primaryKeyPosition: 2}
+      - {name: recording_msid,   logicalType: string,    required: true, primaryKey: true, primaryKeyPosition: 3}
+      - {name: inserted_at,      logicalType: timestamp}
+      - {name: artist_name,      logicalType: string,    required: true}
+      - {name: track_name,       logicalType: string,    required: true}
+      - {name: release_name,     logicalType: string}
+      - {name: recording_mbid,   logicalType: string}
+      - {name: recording_name,   logicalType: string}
+      - {name: release_mbid,     logicalType: string}
+      - {name: release_group_mbid, logicalType: string}
+      - {name: artist_mbids,     logicalType: array}
+      - name: mbid_source
+        logicalType: string
+        description: "mbid_mapping (matched by ListenBrainz), submitted (sent by the user's app), or null"
+      - name: duration_ms
+        logicalType: integer
+        logicalTypeOptions: {minimum: 0}
+      - {name: submission_client, logicalType: string}
+      - {name: music_service,    logicalType: string}
+      - {name: source_system,    logicalType: string,    required: true}
+    quality:
+      - id: listens_not_empty
+        metric: rowCount
+        mustBeGreaterThan: 0
+
+customProperties:
+  - property: source_tables
+    value: [bronze.user_listens]
+  - property: load_type
+    value: merge                        # append | merge | scd2
+  - property: order_by
+    value: [_extracted_at, _ingested_at]
+  - property: transforms                # only where a plain cast isn't enough
+    value:
+      mbid_source: mbid_source(mapped_recording_mbid, recording_mbid)
+      duration_ms: coalesce(duration_ms, duration)
+  - property: quality_actions           # fail | warn | quarantine, by rule id
+    value: {listens_not_empty: warn}
+  - property: quarantine
+    value: {fail_above_pct: 5}

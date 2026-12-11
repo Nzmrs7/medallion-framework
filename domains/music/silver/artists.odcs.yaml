@@ -1,0 +1,42 @@
+# Silver: one row per artist version (SCD2). ODCS v3.1.0.
+apiVersion: v3.1.0
+kind: DataContract
+id: music-silver-artists
+name: artists
+version: "0.1.0"
+status: draft
+description:
+  purpose: Artists played by the panel, with history of changes to their attributes and tags.
+
+schema:
+  - name: artists
+    physicalName: silver.artists
+    logicalType: object
+    properties:
+      - {name: artist_mbid,  logicalType: string,  required: true, primaryKey: true, primaryKeyPosition: 1}
+      - {name: artist_name,  logicalType: string,  required: true}
+      - {name: artist_type,  logicalType: string}
+      - {name: area,         logicalType: string}
+      - name: begin_year
+        logicalType: integer
+        logicalTypeOptions: {minimum: 0}
+      - name: end_year
+        logicalType: integer
+        logicalTypeOptions: {minimum: 0}
+      - {name: gender,       logicalType: string}
+      - name: tags
+        logicalType: array
+        description: "{tag, count, genre_mbid}; tags with a genre_mbid are MusicBrainz genres"
+      - {name: source_system, logicalType: string, required: true}
+
+customProperties:
+  - property: source_tables
+    value: [bronze.artists]
+  - property: load_type
+    value: scd2
+  - property: order_by
+    value: [_extracted_at, _ingested_at]
+  - property: scd2
+    value:
+      tracked_columns: [artist_type, area, begin_year, end_year, gender, tags]   # change → new version
+      # artist_name is type 1: a spelling fix overwrites, no new version

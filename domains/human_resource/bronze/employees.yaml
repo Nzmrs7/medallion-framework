@@ -1,0 +1,26 @@
+# Bronze: employees, read directly from a database table.
+# PLACEHOLDER: replace every <...> value.
+# Database sources: bronze is the history (the database overwrites and deletes its own rows),
+# so this table is append-only and can't be rebuilt from the source.
+entity: employees
+source:
+  type: database
+  connection: hr_db                     # a name from connections.yaml
+  table: <schema_name>.<table_name>
+  mode: incremental                     # snapshot (whole table each run) | incremental
+  watermark_column: <last_updated_column>   # incremental only: rows changed since the last run
+source_system: <system_name>
+
+# Canonical (silver) column name → source column. Values are stored as strings; silver casts them.
+columns:
+  employee_id: {column: <source_column_for_employee_id>}
+  full_name:   {column: <source_column_for_full_name>}
+  department:  {column: <source_column_for_department>}
+  job_title:   {column: <source_column_for_job_title>}
+  hire_date:   {column: <source_column_for_hire_date>, format: <date_format e.g. yyyy-MM-dd>}
+  updated_at:  {column: <last_updated_column>, format: <timestamp_format>}
+
+extra_column: _extra                    # every unmapped column is kept here
+
+checks:
+  required_paths: [<source_column_for_employee_id>]

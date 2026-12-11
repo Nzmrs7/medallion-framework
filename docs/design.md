@@ -10,7 +10,7 @@ Status: **agreed design, not yet built**. This replaces the per-entity, hand-wri
 
 **Principles**
 
-1. **Config-driven up to silver; SQL files in gold.** Extract, bronze and silver are run by generic engines that read YAML. Gold is plain `.sql` files run in order (dbt-like, without dbt).
+1. **Config-driven up to silver; SQL in gold.** Extract, bronze and silver are run by generic engines that read YAML. Gold is SQL models; the tool is open (see §18), with dbt the leading option. Bronze and silver are built first.
 2. **Only extract and bronze know the source.** Everything up to and including bronze is source-specific (API, CSV, …). From silver onwards nothing knows where the data came from.
 3. **Bronze → silver contract.** Every bronze table feeding the same entity outputs the same shape. Silver enforces an ODCS contract per entity.
 4. **Landing is permanent.** Raw API responses are never changed or deleted. Every downstream layer can be rebuilt from landing.
@@ -57,7 +57,6 @@ Status: **agreed design, not yet built**. This replaces the per-entity, hand-wri
 | `listenbrainz_users` | `/1/stats/sitewide/artists` → `/1/stats/artist/{mbid}/listeners` | Builds a stable user panel from the top listeners of the top artists (spread across genres, not one person's taste) |
 | `listenbrainz_user_listens` | `/1/user/{user_name}/listens` | Individual listens, one row per song played |
 | `listenbrainz_artists` | `/1/metadata/artist/` | Artist attributes and tags (feeds the SCD2 artist dimension) |
-| Sitewide stats (`listenbrainz_top_artists`, `listenbrainz_listening_activity`, …) | `/1/stats/sitewide/...` | Context only: "the panel vs all of ListenBrainz". Already aggregated by ListenBrainz, so not used for our own aggregations |
 
 ### Later
 
@@ -172,7 +171,7 @@ limits:
 | Type | How | Used by |
 |---|---|---|
 | `none` | One request | Listening activity, era activity |
-| `offset` | `count` + `offset` | Ranked sitewide charts |
+| `offset` | `count` + `offset` | Ranked lists (none extracted today) |
 | `timestamp` | `max_ts` backwards, newest first | User listens |
 | `batch` | Groups of IDs per request | Artist metadata (50 MBIDs per call) |
 
@@ -208,36 +207,82 @@ Turn landing files into **one row per business record** (one per listen, one per
 - Files stay in landing (no archive); the checkpoint is the record of what's done.
 - Rebuild = new checkpoint path + drop the bronze table, done together as one documented step.
 
+### Scope: files only, JSON or CSV (decided 11 Dec 2026)
+
+Bronze reads **only files in the landing volume**, in two formats: `json` and `csv`. Streams (Kafka), databases (JDBC/ODBC, CDC) and other file formats (JSONL, Parquet) are out of scope for now. They would be added later as new `format` values or readers, without changing silver.
+
+Auto Loader is the **reader** for files (an engine detail), not something configs mention.
+
 ### Bronze config (YAML)
 
+**JSON** (one landing file = one API page, wrapped in the landing envelope):
+
 ```yaml
-entity: listenbrainz_user_listens
-format: json                   # json | jsonl | csv | parquet
-record_path: payload.listens   # json only
+entity: user_listens
+format: json
+record_path: payload.listens          # relative to the body inside the landing envelope
 source_system: listenbrainz_api
-columns:                       # target column: source path (or CSV header)
-  user_name: user_name
-  listened_at: listened_at
-  recording_msid: recording_msid
-  artist_name: track_metadata.artist_name
-  track_name: track_metadata.track_name
-  release_name: track_metadata.release_name
-  mapped_recording_mbid: track_metadata.mbid_mapping.recording_mbid
-  submitted_recording_mbid: track_metadata.additional_info.recording_mbid
-  artist_mbids: track_metadata.mbid_mapping.artist_mbids
-extra_column: _extra           # every unmapped field lands here
+columns:                              # canonical (silver) names → where to find the value
+  user_name:      {path: user_name}
+  listened_at:    {path: listened_at, format: epoch_seconds}
+  recording_msid: {path: recording_msid}
+  artist_name:    {path: track_metadata.artist_name}
+  recording_mbid: {path: [track_metadata.mbid_mapping.recording_mbid,
+                          track_metadata.additional_info.recording_mbid]}   # first non-null
+extra_column: _extra                  # every unmapped field lands here
+checks:
+  required_paths: [user_name, listened_at, recording_msid]
+  ignore_drift_under: [track_metadata.additional_info]
 ```
 
-A CSV source uses `format: csv` with `options` (header, delimiter, encoding) and maps CSV headers instead of JSON paths.
+**CSV** (one landing file = many rows):
+
+```yaml
+entity: spotify_streaming_history
+format: csv
+options: {header: true, delimiter: ",", encoding: UTF-8}
+source_system: spotify_csv
+columns:
+  user_name:   {value: me}                                   # constant
+  listened_at: {column: "End Time", format: "yyyy-MM-dd HH:mm"}
+  artist_name: {column: "Artist Name"}
+```
+
+Column mapping options: `path` (JSON path, or a list of paths: first non-null wins), `column` (CSV header), `value` (constant), plus an optional `format` describing how the source writes the value (used by silver when casting).
+
+### What `format` changes
+
+| Step | `json` | `csv` |
+|---|---|---|
+| Read | Auto Loader, one file = one API page | Auto Loader, one file = many rows |
+| Unwrap | Strip the landing envelope (`_meta` → lineage, `payload` → body) | Nothing to unwrap |
+| Explode | `record_path` → one row per record | Already one row per record |
+| Map | `path:` (JSON paths, with fallbacks) | `column:` (header names) |
+| `_extra` | Unmapped JSON fields | Unmapped CSV columns |
+| Lineage | file, `run_id`, page, record index | file, row number |
 
 ### Engine steps
 
-1. Read new files (Auto Loader).
-2. Pick the **reader for `format`**. Every reader outputs the same thing: string columns + lineage.
-3. Explode `record_path` to one row per record; extract each mapped path as a string (arrays become JSON strings).
-4. Put unmapped fields into `_extra` (Databricks `VARIANT`, or a JSON string).
-5. Add lineage: `_run_id`, `_source_file`, `_page`, `_record_index`, `_extracted_at`, `_loaded_at`, `source_system`.
-6. Run bronze checks; write.
+1. **Read** new files from the entity's landing folder (Auto Loader, checkpoint per entity).
+2. **Decode** by `format` (JSON parse / CSV parse with the configured options).
+3. **Unwrap** the landing envelope (JSON): `_meta` becomes lineage, `payload` becomes the body.
+4. **Explode** `record_path` (JSON) → one row per business record.
+5. **Map** each configured column to a **string** under its canonical name (arrays/objects as JSON strings).
+6. **Extra:** every unmapped field → `_extra`.
+7. **Lineage:** `_source_file`, `_run_id`, `_page` / `_row_number`, `_record_index`, `_extracted_at`, `_ingested_at`, `source_system`.
+8. **Check** (below), then **append** to `bronze.<entity>`.
+
+Steps 3–8 are shared; only decoding differs by format.
+
+### Bronze design decisions
+
+| # | Decision | Status |
+|---|---|---|
+| B1 | Bronze uses **canonical (silver) column names**, so silver is source-agnostic | Recommended |
+| B2 | **Path fallbacks** (first non-null of several paths) allowed in bronze: still extraction, no type logic | Recommended |
+| B3 | Source **value formats** (e.g. `epoch_seconds`, `yyyy-MM-dd HH:mm`) are **declared in the bronze config**; bronze stores the value untouched; silver uses the declaration when casting, so parse failures go to silver's quarantine | Recommended, to confirm |
+| B4 | One landing folder can feed **several bronze tables** (e.g. `artists` and `artist_tags` via a second config with `record_path` into the tag list, carrying parent fields) | Recommended, to confirm |
+| B5 | Append-only; columns added to a config are added to the table (older rows null until a rebuild from landing) | Recommended |
 
 ### Bronze checks
 
@@ -358,7 +403,7 @@ Star schema and marts for analytics, built with SQL files.
 ```
 src/gold/sql/
   01_dims/      dim_date.sql, dim_artist.sql, dim_genre.sql, dim_user.sql, bridge_artist_genre.sql
-  02_facts/     fact_listen.sql, fact_daily_listens.sql, fact_sitewide_*.sql
+  02_facts/     fact_listen.sql, fact_daily_listens.sql
   03_marts/     mart_top_artists.sql, mart_genre_share.sql, mart_daily_listens.sql
   99_checks/    queries that return bad rows (any row = run fails)
 ```
@@ -384,7 +429,6 @@ FROM {catalog}.silver.artists
 | `bridge_artist_genre` | Artist × genre | **Weighted** (weights sum to 1 per artist) so genre totals don't double count |
 | `dim_user` | User | **Hashed** user key; no raw username exposed downstream |
 | `fact_listen` | One listen | Joins `dim_artist` **point-in-time**: `listened_at BETWEEN valid_from AND valid_to` (the artist's attributes at the time of the listen) |
-| Sitewide facts | Per stats snapshot | Context ("panel vs all of ListenBrainz") |
 | `mart_top_artists` | Artist × period | Top listens per artist |
 | `mart_genre_share` | Genre × period | Listens per genre via the weighted bridge |
 | `mart_daily_listens` | Day | **Computed from our own listens** (not the stats endpoint) |
@@ -455,7 +499,7 @@ Each repo has its own CI. The rows below are for the framework repo; the extract
 | Check | New in v2? |
 |---|---|
 | Lint + format | — |
-| Unit tests (engines, readers, transforms, load types) | Rewritten for the engines |
+| Unit tests (engines, JSON/CSV readers, transforms, load types) | Rewritten for the engines |
 | Local Spark tests (bronze, silver, gold SQL) | Gold tests read the `.sql` files |
 | **Config validation**: every YAML file parsed with `yaml.safe_load` and checked against a JSON Schema; ODCS contracts validated against the official ODCS schema | ✅ New |
 | **Mart contract check** (dashboard columns still exist) | ✅ New |
@@ -487,10 +531,9 @@ The work is split into two repositories with **landing as the only interface** b
 ```
  Extraction repo                         Medallion framework repo
  ┌────────────────────┐                  ┌──────────────────────────────────────┐
- │ API ──► extractor  │──► landing ─────►│ bronze (readers: json, csv, ...)     │
+ │ API ──► extractor  │──► landing ─────►│ bronze (readers: json, csv)          │
  └────────────────────┘    volume        │   ──► silver (ODCS) ──► gold (.sql)  │
  CSV / file drop ──────────► landing ───►│                                      │
- (future) OLTP / CDC ──────► landing ───►│                                      │
                                          └──────────────────────────────────────┘
 ```
 
@@ -500,11 +543,11 @@ Because the repos only meet at landing, the landing layout must be written down 
 
 - **Path:** `/Volumes/<catalog>/raw/landing/<source>_<entity>/ingest_date=YYYY-MM-DD/<file>`
 - **File naming:** unique per run (`<run_id>_<page>.<ext>`)
-- **Formats accepted:** `json` (with the `_meta` envelope), `jsonl`, `csv`, `parquet`
+- **Formats accepted:** `json` (with the `_meta` envelope) and `csv`
 - **JSON envelope:** `{"_meta": {"run_id", "entity", "page", "extracted_at"}, "payload": <raw response>}`
 - **Rules:** files are immutable and never deleted; one folder per entity; folder name = bronze entity name
 
-Any producer that follows it (the API extractor, a person dropping a CSV, a future CDC tool) can be ingested by the framework with only a bronze config.
+Any producer that follows it (the API extractor, a person dropping a CSV) can be ingested by the framework with only a bronze config.
 
 ### What goes where
 
@@ -531,39 +574,95 @@ The extraction repo lands and uploads files; the framework job then has to run. 
 
 Leaning: file arrival trigger (matches "landing is the only interface"). Check its limits in the Databricks docs before relying on it.
 
-### Future source: OLTP
+### Out of scope for now
 
-Reserved, not designed yet. A database source (JDBC snapshot or change data capture) would land files following the landing contract, with a `source_type: oltp` reader in bronze. CDC brings its own concerns (operation type insert/update/delete, ordering by log position) to design when needed.
+Streams (Kafka), databases (JDBC/ODBC snapshots or CDC) and other file formats (JSONL, Parquet). The landing contract and the `format` setting leave room to add them later without touching silver.
 
 ---
 
-## 14. Framework repo layout
+## 14. Framework repo layout (agreed 11 Dec 2026)
+
+Scope today: JSON/CSV files → bronze → silver. Every bronze config declares `source: {type: file}` or `{type: database}`; only `file` is implemented first. Gold is parked (likely dbt, see §18) and gets its own folder when it starts.
 
 ```
 medallion-framework/
-├── LANDING_CONTRACT.md the interface every producer follows
-├── config/
-│   └── bronze/         listenbrainz_*.yaml (later: spotify_*.yaml, oltp_*.yaml)
-├── contracts/          listens.odcs.yaml, artists.odcs.yaml, mart_*.odcs.yaml
-├── framework/
-│   ├── bronze/         readers (json, jsonl, csv, parquet), flattener, checks
-│   ├── silver/         contract loader, transforms registry, load types (merge, scd2, …), checks
-│   └── gold/           SQL runner
-├── src/
-│   ├── notebooks/      bronze, silver, gold entry points (thin: call the framework)
-│   └── gold/sql/       01_dims, 02_facts, 03_marts, 99_checks
-├── schemas/            JSON Schema for bronze configs
-├── tests/
-├── dashboards/
+├── README.md
+├── LANDING_CONTRACT.md
+├── pyproject.toml
 ├── databricks.yml
-└── .github/workflows/
+│
+├── framework/                 ENGINE: generic, never mentions a domain
+│   ├── common/
+│   │   ├── config.py          load and validate the YAML files
+│   │   ├── naming.py          entity → table name, landing folder, checkpoint path
+│   │   └── lineage.py         the standard lineage columns
+│   │
+│   ├── bronze/
+│   │   ├── readers.py         read new JSON and CSV files (Auto Loader)
+│   │   ├── flatten.py         unwrap envelope, record_path, map columns, _extra
+│   │   ├── checks.py          structural checks (e.g. 0 records from a non-empty file)
+│   │   └── ingest.py          runs one bronze entity: read → flatten → lineage → check → write
+│   │
+│   └── silver/
+│       ├── contract.py        read an ODCS contract
+│       ├── cast.py            string → contract types, using the bronze-declared formats
+│       ├── quality.py         required fields, quality rules, quarantine
+│       ├── load.py            merge and scd2
+│       └── build.py           runs one silver table: read → cast → validate → dedupe → load
+│
+├── entrypoints/               where every run starts (Databricks job, local, CI):
+│   ├── run_bronze.py          parse command-line params (--domain --catalog), call the engine
+│   └── run_silver.py
+│
+├── domains/                   DEFINITIONS: one folder per domain
+│   ├── music/                 JSON files from the ListenBrainz extractor
+│   │   ├── domain.yaml        catalog, owner, enabled
+│   │   ├── bronze/            user_listens.yaml, artists.yaml
+│   │   └── silver/            listens.odcs.yaml, artists.odcs.yaml
+│   └── human_resource/        PLACEHOLDER: a database source (disabled)
+│       ├── domain.yaml        enabled: false
+│       ├── connections.yaml   connection name → secret names (never credentials)
+│       ├── bronze/            employees.yaml (source type: database)
+│       └── silver/            employees.odcs.yaml
+│
+└── tests/                     mirrors framework/
+    ├── fixtures/              sample landing files
+    ├── common/
+    ├── bronze/
+    └── silver/
 ```
 
-The extraction repo keeps its own layout (`extractor/`, `config/sources/*.yaml`, extract workflow).
+**Rules**
+- `framework/` never refers to `domains/`; engines take a domain folder and a catalog as inputs. This keeps a later split (framework repo + music repo) mechanical.
+- Each layer has one file that runs it end to end (`ingest.py`, `build.py`); the other files each do one step.
+- Entry points read **command-line arguments** (not Databricks widgets), so the same files run on Databricks, locally and in CI.
+- Platform ties are isolated: Auto Loader in `bronze/readers.py`, Unity Catalog names in `common/naming.py`, the job in `domains/<d>/job.yml`.
+- Build only what's in scope; split a file into a folder only when it has a real reason to.
 
-Long term, `framework/` could become an installable package and the music-specific parts (bronze configs, contracts, gold SQL) a separate project that uses it. Not now: keep engines and music configs together in the framework repo first.
+### Database sources (example domain: `human_resource`)
 
----
+Music only reads JSON files, so the database example lives in its own placeholder domain, `human_resource` (all values `<placeholders>`, `enabled: false`). It's validated in CI but never runs until the framework has a database reader. Enabled domains may not contain placeholders (CI enforces this).
+
+When the reader is built, only reading changes; flatten/mapping, lineage, checks, write and all of silver stay the same.
+
+```
+framework/
+├── common/
+│   ├── secrets.py        new: resolve a connection name → credentials from a secret store
+│   └── state.py          new: per-table watermark (last row loaded)
+└── bronze/
+    ├── readers/          readers.py becomes a folder on that day
+    │   ├── files.py      JSON and CSV files
+    │   └── database.py   full snapshot, or rows changed since the watermark
+    └── ingest.py         + picks the reader from the config's source type (default: file)
+
+domains/human_resource/
+├── connections.yaml      connection name → where its secret is stored (no passwords)
+└── bronze/
+    └── employees.yaml    source type: database, connection, table, mode
+```
+
+For database sources, bronze is the history (the database overwrites and deletes its own rows), so those bronze tables are strictly append-only and never rebuilt from the source. CDC (which brings deletes, and a delete-aware silver load type) is left out until needed.
 
 ## 15. Changes from v1
 
@@ -574,7 +673,7 @@ Long term, `framework/` could become an installable package and the music-specif
 | Bronze | Whole API page as one JSON string | Flattened rows, all strings, `_extra`, drift checks | **Large** |
 | Silver | Hand-written parser per table; generic incremental/dedupe/MERGE/checks | ODCS contracts + generic caster + quarantine + SCD2; keeps the generic loading pieces | Medium |
 | Gold | SQL strings in Python | `.sql` files + runner, SCD2 dims, point-in-time joins, mart contracts | Small–medium |
-| Facts | Sitewide stats (already aggregated) | Individual listens (our own aggregations); sitewide as context | New |
+| Facts | Sitewide stats (already aggregated) | Individual listens only; all aggregations computed by us | New |
 | Config format | Python dicts | YAML everywhere; ODCS for contracts | — |
 
 **Stays in the extraction repo:** HTTP client, state store, landing writer, upload outbox, extract workflow.
@@ -585,15 +684,16 @@ Long term, `framework/` could become an installable package and the music-specif
 
 ## 16. Migration plan
 
-1. **Tag v1** (`git tag v1.0`) in the current repo so the full v1 pipeline is always available.
-2. **Slim the current repo to extraction only:** remove bronze/silver/gold notebooks, gold tests, dashboard and the transform job from it (they live on in the `v1` tag); keep the extractor and the extract workflow.
-3. **Create the framework repo** and write `LANDING_CONTRACT.md` first.
-4. **Build v2 in a separate catalog** (e.g. `music_v2`) with **new checkpoint paths**, reading the same landing volume. Notebooks already take `catalog` as a parameter.
-5. **Compare** old and new: row counts, known artists, marts.
-6. **Switch** the daily job and dashboard to v2.
-7. **Drop** old bronze/silver/gold tables and old checkpoints.
+Decided 11 Dec 2026: `music-data-platform` becomes **extraction-only immediately**, rather than after v2 is live.
 
-Order note: keep v1's transform job running until step 6, so the dashboard never goes empty; only then remove it from the extraction repo's workflow.
+1. **Tag v1** (`git tag v1.0`) in `music-data-platform`, so the full v1 pipeline (bronze, silver, gold, dashboard, Databricks job) is always available.
+2. **Optional: remove the v1 Databricks job** while the bundle files still exist (`git checkout v1.0` then `databricks bundle destroy`), or leave it and its tables in place as a frozen reference.
+3. **Merge the extraction-only change** into `music-data-platform`: the bronze/silver/gold code, dashboard, bundle and transform step are removed, and the individual-listens extraction is added. From then on the daily workflow only extracts and uploads to landing.
+4. **Build v2 in `medallion-framework`**, in a separate catalog (e.g. `music_v2`) with **new checkpoint paths**, reading the same landing volume.
+5. **Compare** with the frozen v1 tables (row counts, known artists, marts), then point the dashboard at v2.
+6. **Drop** the old v1 tables and checkpoints once v2 is trusted.
+
+Consequence: between step 3 and step 5 the v1 tables and dashboard stop refreshing (they keep their last data). Landing keeps filling every day, so v2 loses nothing.
 
 **Never delete:** the landing volume and the state file.
 
@@ -609,7 +709,7 @@ Order note: keep v1's transform job running until step 6, so the dashboard never
 
 1. **Bronze engine + one entity** (`listenbrainz_user_listens`): JSON reader, flattener, `_extra`, lineage, drift checks.
 2. **Silver engine for that entity**: ODCS contract loader, casts + named transforms, quarantine, dedupe, `merge`, `dq_results`.
-3. **More entities as config only** (artists, users, sitewide stats). If the framework is right, each is quick.
+3. **More entities as config only** (artists, users). If the framework is right, each is quick.
 4. **SCD2** load type for `artists`.
 5. **Gold** to `.sql` files + runner; `dim_artist` from SCD2 + point-in-time `fact_listen`; marts; mart contracts.
 6. **Extract configs** in the extraction repo (source YAML + pagination strategies).
@@ -624,13 +724,15 @@ The first entity end to end is the real work; every entity after it should mostl
 | Decision | Options | Leaning |
 |---|---|---|
 | Repo | Same repo with `v1` tag, or new repo | **Decided:** split. Current repo = extraction to landing; new medallion framework repo |
-| Framework repo name | e.g. `medallion-framework`, `lakehouse-framework`, `music-lakehouse` | Generic name (it should work beyond music) |
+| Framework repo name | e.g. `medallion-framework`, `lakehouse-framework`, `music-lakehouse` | **Decided:** `medallion-framework` |
 | Extraction repo name | Keep `music-data-platform` or rename (e.g. `listenbrainz-extractor`) | Rename: it no longer is the whole platform |
+| Gold tool | Own SQL runner, dbt, Lakeflow Declarative Pipelines, SQLMesh | **Leaning dbt** (industry standard, tests/contracts/lineage built in). Depends on SQL warehouse availability and plan. Gold parked until bronze and silver work; write models as plain `SELECT`s so the choice stays cheap to change |
+| Bronze B3 / B4, silver S4 / S6 | See §7 and the chat review | To confirm: formats declared in bronze config; artist tags as own bronze table; `quality_actions` by rule id; DQX spike |
 | ~~Data dumps~~ | — | **Out of scope for now** (dropped 10 Dec 2026); revisit only after the API path works end to end |
 | Cross-repo trigger | File arrival trigger, extractor triggers job, or two schedules | File arrival trigger |
 | v2 catalog during migration | `music_v2` side by side, or drop and rebuild `music` directly | Side by side |
 | `_extra` column type | `VARIANT` or JSON string | `VARIANT` if the runtime supports it |
 | SCD2 tracked columns for artists | Which attributes create a new version | Type, area, genre tags (type 2); name (type 1) |
 | `users` dimension | SCD2 or simple | Simple (few attributes) |
-| Sitewide stats | Keep as context facts, or drop | Keep as context |
+| Sitewide stats | Keep as context facts, or drop | **Decided:** dropped (11 Dec 2026). The extractor lands only users, listens and artists; artist enrichment is fed by the listens |
 | Individual-listens patch (`user-listens.patch`) | Apply now, or rework first | Its extractor part (user panel + listens with watermarks) belongs in the extraction repo; its silver part is replaced by the framework |

@@ -1,0 +1,24 @@
+# Bronze: artist metadata (GET /1/metadata/artist/?inc=tag).
+# One landing file = one response, a list of up to 50 artists; bronze = one row per artist.
+entity: artists
+source:
+  type: file
+format: json
+record_path: $                        # the body itself is the list of artists
+source_system: listenbrainz_api
+
+columns:
+  artist_mbid: {path: artist_mbid}
+  artist_name: {path: name}
+  artist_type: {path: type}
+  area:        {path: area}
+  begin_year:  {path: begin_year}
+  end_year:    {path: end_year}
+  gender:      {path: gender}
+  tags:        {path: tag.artist}     # list of {tag, count, genre_mbid}, kept as a JSON string
+
+extra_column: _extra
+
+checks:
+  fail_on_zero_records: true
+  required_paths: [artist_mbid]

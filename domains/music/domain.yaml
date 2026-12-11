@@ -1,0 +1,6 @@
+# Music: ListenBrainz listening data, landed as JSON files by the music-data-platform repo.
+name: music
+catalog: music
+owner: Nurzahidah
+description: Individual listens of a panel of ListenBrainz users, and the artists they played.
+enabled: true

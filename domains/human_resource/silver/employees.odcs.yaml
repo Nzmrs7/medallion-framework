@@ -1,0 +1,34 @@
+# Silver: one row per employee version (SCD2). ODCS v3.1.0.
+# PLACEHOLDER: columns are examples; replace the <...> values and adjust to the real table.
+apiVersion: v3.1.0
+kind: DataContract
+id: human-resource-silver-employees
+name: employees
+version: "0.1.0"
+status: draft
+description:
+  purpose: <what this table is for>
+
+schema:
+  - name: employees
+    physicalName: silver.employees
+    logicalType: object
+    properties:
+      - {name: employee_id, logicalType: string, required: true, primaryKey: true, primaryKeyPosition: 1}
+      - {name: full_name,   logicalType: string, required: true, classification: confidential}
+      - {name: department,  logicalType: string}
+      - {name: job_title,   logicalType: string}
+      - {name: hire_date,   logicalType: date}
+      - {name: updated_at,  logicalType: timestamp}
+      - {name: source_system, logicalType: string, required: true}
+
+customProperties:
+  - property: source_tables
+    value: [bronze.employees]
+  - property: load_type
+    value: scd2
+  - property: order_by
+    value: [updated_at, _ingested_at]
+  - property: scd2
+    value:
+      tracked_columns: [department, job_title]   # change → new version

@@ -1,6 +1,4 @@
-"""Silver engine (not built yet).
+"""Silver: bronze strings → typed, validated, deduplicated tables defined by ODCS contracts.
 
-Reads an ODCS contract per table (contracts/<table>.odcs.yaml): casts bronze strings with
-named transforms, quarantines rows that fail the contract, deduplicates on the primary key,
-and loads by load_type (append, merge, scd2). See docs/design.md, section 8.
+Not implemented yet: see docs/design.md.
 """

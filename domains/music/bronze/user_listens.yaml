@@ -1,0 +1,42 @@
+# Bronze: individual listens (GET /1/user/{user_name}/listens).
+# One landing file = one API page of up to 1000 listens; bronze = one row per listen.
+entity: user_listens
+source:
+  type: file
+format: json
+record_path: payload.listens          # relative to the body inside the landing envelope
+source_system: listenbrainz_api
+
+# Canonical (silver) column name → where to find the value. Every value is stored as a string;
+# arrays and objects as JSON strings. A list of paths means "first non-null wins".
+columns:
+  user_name:          {path: user_name}
+  listened_at:        {path: listened_at, format: epoch_seconds}
+  inserted_at:        {path: inserted_at, format: epoch_seconds}
+  recording_msid:     {path: recording_msid}
+  artist_name:        {path: track_metadata.artist_name}
+  track_name:         {path: track_metadata.track_name}
+  release_name:       {path: track_metadata.release_name}
+  # ListenBrainz's own MusicBrainz match first, then what the user's app submitted
+  recording_mbid:     {path: [track_metadata.mbid_mapping.recording_mbid,
+                              track_metadata.additional_info.recording_mbid]}
+  recording_name:     {path: track_metadata.mbid_mapping.recording_name}
+  release_mbid:       {path: [track_metadata.mbid_mapping.release_mbid,
+                              track_metadata.additional_info.release_mbid]}
+  release_group_mbid: {path: track_metadata.mbid_mapping.release_group_mbid}
+  artist_mbids:       {path: [track_metadata.mbid_mapping.artist_mbids,
+                              track_metadata.additional_info.artist_mbids]}
+  mapped_recording_mbid: {path: track_metadata.mbid_mapping.recording_mbid}   # for mbid_source
+  duration_ms:        {path: track_metadata.additional_info.duration_ms, format: milliseconds}
+  duration:           {path: track_metadata.additional_info.duration, format: seconds}
+  submission_client:  {path: track_metadata.additional_info.submission_client}
+  music_service:      {path: [track_metadata.additional_info.music_service,
+                              track_metadata.additional_info.music_service_name]}
+
+extra_column: _extra                  # every unmapped field is kept here
+
+checks:
+  fail_on_zero_records: true
+  required_paths: [user_name, listened_at, recording_msid,
+                   track_metadata.artist_name, track_metadata.track_name]
+  ignore_drift_under: [track_metadata.additional_info]   # free-form, client-supplied

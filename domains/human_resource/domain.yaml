@@ -1,0 +1,8 @@
+# Human resource: an example domain whose data comes straight from a database.
+# PLACEHOLDER: every <...> value must be replaced before this domain is enabled.
+# Disabled until the framework has a database reader (see docs/design.md, §14).
+name: human_resource
+catalog: <catalog_name>
+owner: <owner_name>
+description: <what this domain covers>
+enabled: false

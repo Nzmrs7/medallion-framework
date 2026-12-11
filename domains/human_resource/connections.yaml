@@ -1,0 +1,13 @@
+# Database connections for this domain. NEVER put credentials here: each value is the NAME of a
+# secret in a secret store (e.g. a Databricks secret scope), resolved at run time.
+# PLACEHOLDER: replace every <...> value.
+connections:
+  hr_db:
+    type: <postgres | sqlserver | mysql | oracle>
+    secret_scope: <secret_scope_name>
+    secrets:
+      host: <secret_key_for_host>
+      port: <secret_key_for_port>
+      database: <secret_key_for_database_name>
+      user: <secret_key_for_user>
+      password: <secret_key_for_password>

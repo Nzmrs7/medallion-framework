@@ -1,6 +1,6 @@
 # Landing Contract
 
-The landing zone is the **only interface** between data producers (extractors, file drops, future database extracts) and this framework. Anything that follows this contract can be ingested by adding one bronze config; nothing else in the framework changes.
+The landing zone is the **only interface** between file producers (extractors, file drops) and this framework. Anything that follows this contract can be ingested by adding one bronze config; nothing else in the framework changes.
 
 Producers today: [music-data-platform](https://github.com/Nzmrs7/music-data-platform) (ListenBrainz API extractor).
 
@@ -9,13 +9,13 @@ Producers today: [music-data-platform](https://github.com/Nzmrs7/music-data-plat
 ## 1. Location
 
 ```
-/Volumes/<catalog>/raw/landing/<source>_<entity>/ingest_date=YYYY-MM-DD/<file>
+/Volumes/<catalog>/raw/landing/<entity>/ingest_date=YYYY-MM-DD/<file>
 ```
 
 | Part | Rule | Example |
 |---|---|---|
 | `<catalog>` | The domain catalog | `music` |
-| `<source>_<entity>` | lowercase `snake_case`; **must equal the bronze config's `entity`** | `listenbrainz_user_listens` |
+| `<entity>` | lowercase `snake_case`; **must equal the bronze config's `entity`** (or be listed in its `landing_folders`) | `user_listens` |
 | `ingest_date=` | UTC date the file was produced (Hive-style partition) | `ingest_date=2026-12-11` |
 
 One folder per entity. Never mix two entities, or two formats, in one folder.
@@ -34,10 +34,10 @@ One folder per entity. Never mix two entities, or two formats, in one folder.
 
 | `format` | Extension | Shape | Notes |
 |---|---|---|---|
-| `json` | `.json` | **One API response per file, wrapped in the envelope (§4)** | Records found at the bronze config's `record_path` |
-| `jsonl` | `.jsonl` | One JSON record per line | No envelope; lineage comes from the file path |
-| `csv` | `.csv` | Header row + data rows | UTF-8; delimiter and quoting declared in the bronze config |
-| `parquet` | `.parquet` | Columnar | Read as-is; columns cast to strings in bronze |
+| `json` | `.json` | **One API response per file, wrapped in the envelope (§4)** | Records found at the bronze config's `record_path` (relative to `payload`) |
+| `csv` | `.csv` | Header row + data rows | UTF-8 by default; delimiter, quoting and encoding declared in the bronze config |
+
+Other formats (JSONL, Parquet) and non-file sources (streams, databases) are out of scope for now.
 
 ## 4. JSON envelope (`json` format)
 
@@ -71,11 +71,11 @@ One folder per entity. Never mix two entities, or two formats, in one folder.
 
 ## 6. Onboarding a new producer
 
-1. Pick the entity name: `<source>_<entity>`.
+1. Pick the entity name (lowercase `snake_case`).
 2. Write files following §1–§5.
-3. Add `config/bronze/<source>_<entity>.yaml` mapping the source's fields to an existing silver contract's columns (or add a new contract for a new entity).
+3. Add `domains/<domain>/bronze/<entity>.yaml` mapping the source's fields to an existing silver contract's columns (or add a new contract in `domains/<domain>/silver/` for a new entity).
 4. Open a pull request. CI validates the config.
 
-## 7. Reserved: OLTP / change data capture
+## 7. Not covered here: database sources
 
-Not designed yet. A database producer will land files following this contract, with additional per-record fields for change data capture: operation (`insert` / `update` / `delete`) and an ordering value such as a log position. These will be defined here before the first database source is added.
+A domain can also read a database directly (see `domains/human_resource/` for a placeholder example). Those sources don't go through landing, so this contract doesn't apply to them; their bronze tables are append-only history instead.
