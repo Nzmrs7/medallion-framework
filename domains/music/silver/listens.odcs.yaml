@@ -47,10 +47,18 @@ customProperties:
     value: merge                        # append | merge | scd2
   - property: order_by
     value: [_extracted_at, _ingested_at]
-  - property: transforms                # only where a plain cast isn't enough
-    value:
-      mbid_source: mbid_source(mapped_recording_mbid, recording_mbid)
-      duration_ms: coalesce(duration_ms, duration)
+  - property: transforms                # how each column is built from the raw bronze strings
+    value:                              # (columns not listed: a plain cast of the same-named column)
+      listened_at: epoch_seconds(listened_at)
+      inserted_at: epoch_seconds(inserted_at)
+      recording_mbid: coalesce(mapped_recording_mbid, submitted_recording_mbid)
+      recording_name: mapped_recording_name
+      release_mbid: coalesce(mapped_release_mbid, submitted_release_mbid)
+      release_group_mbid: mapped_release_group_mbid
+      artist_mbids: json_array(coalesce(mapped_artist_mbids, submitted_artist_mbids))
+      mbid_source: mbid_source(mapped_recording_mbid, submitted_recording_mbid)
+      duration_ms: coalesce(duration_ms, seconds_to_ms(duration))
+      music_service: coalesce(music_service, music_service_name)
   - property: quality_actions           # fail | warn | quarantine, by rule id
     value: {listens_not_empty: warn}
   - property: quarantine

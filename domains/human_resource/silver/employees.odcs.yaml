@@ -29,6 +29,10 @@ customProperties:
     value: scd2
   - property: order_by
     value: [updated_at, _ingested_at]
+  - property: transforms
+    value:
+      hire_date: to_date(hire_date, '<date_format e.g. yyyy-MM-dd>')
+      updated_at: to_timestamp(updated_at, '<timestamp_format>')
   - property: scd2
     value:
       tracked_columns: [department, job_title]   # change → new version

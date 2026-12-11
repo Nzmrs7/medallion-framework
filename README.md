@@ -23,7 +23,7 @@ Each **domain** is a folder of YAML: bronze configs that say where data comes fr
 ## Principles
 
 1. **Config-driven up to silver.** Bronze and silver are generic engines that read YAML.
-2. **Only bronze knows the source.** Bronze maps every source to canonical column names; silver never knows where data came from.
+2. **Bronze is raw.** Bronze copies each source field, as-is, into its own string column: no casting, no formats, no choosing between fields. Silver does all interpretation, as declared in its contract.
 3. **Contracts at every boundary.** The [landing contract](LANDING_CONTRACT.md) for file producers, an ODCS contract per silver table.
 4. **Landing is permanent** for file sources, so bronze can always be rebuilt. Database sources can't be replayed, so their bronze tables are append-only history.
 5. **Additive changes flow, breaking changes stop.** New fields go to `_extra`; missing required fields or broken structure fail loudly. Stale data is better than wrong data.
@@ -76,33 +76,33 @@ medallion-framework/
 
 ## Bronze configs
 
-A bronze config names its **source** and maps fields to **canonical column names**. Values are stored as strings; silver does the typing.
+A bronze config says **where the data is** and **which fields to copy**. Each field goes into its own string column exactly as the source wrote it (arrays and objects as JSON strings). Nothing is cast or combined.
 
 ```yaml
-entity: user_listens
+entity: user_listens             # also the landing folder and the bronze table name
 source: {type: file}
-format: json                     # json | csv
+format: json                     # how to read the file: json | csv
 record_path: payload.listens     # JSON: where the records are, inside the landing envelope
 source_system: listenbrainz_api
 columns:
-  listened_at:    {path: listened_at, format: epoch_seconds}
-  recording_mbid: {path: [track_metadata.mbid_mapping.recording_mbid,
-                          track_metadata.additional_info.recording_mbid]}   # first non-null
-extra_column: _extra
+  listened_at:              {path: listened_at}                                   # e.g. "1771414109"
+  mapped_recording_mbid:    {path: track_metadata.mbid_mapping.recording_mbid}
+  submitted_recording_mbid: {path: track_metadata.additional_info.recording_mbid}
+extra_column: _extra             # every field not listed is kept here
 ```
 
 | Mapping | For |
 |---|---|
-| `path` | A JSON path, or a list of paths (first non-null wins) |
+| `path` | A JSON path |
 | `column` | A CSV header or database column |
-| `value` | A constant |
-| `format` | How the source writes the value (e.g. `epoch_seconds`, `yyyy-MM-dd`), used by silver when casting |
 
 A database source replaces `format` and `record_path` with `connection`, `table` and `mode` (`snapshot`, or `incremental` with a `watermark_column`). See [`domains/human_resource/bronze/employees.yaml`](domains/human_resource/bronze/employees.yaml).
 
 ## Silver contracts
 
 Standard ODCS v3.1.0: columns, `logicalType`, `required`, `primaryKey` + `primaryKeyPosition`, `logicalTypeOptions` and quality rules. Engine settings go in `customProperties`: `source_tables`, `load_type` (`append` / `merge` / `scd2`), `order_by`, `transforms`, `scd2.tracked_columns` and `quality_actions`.
+
+`transforms` is where raw bronze strings are interpreted, e.g. `listened_at: epoch_seconds(listened_at)` or `recording_mbid: coalesce(mapped_recording_mbid, submitted_recording_mbid)`. A column without a transform is a plain cast of the bronze column with the same name.
 
 ## Validation
 
@@ -111,7 +111,7 @@ All configuration is YAML (2-space indentation, values that could be misread are
 - domain, connection and bronze files against the schemas in `schemas/`
 - each bronze file name equals its entity, and database sources use a declared connection
 - each contract has a primary key (positions 1, 2, 3…, all required), a valid load type, SCD2 tracked columns that exist, and quality actions for real rule ids
-- each contract's sources are bronze tables of the same domain, and every silver column is produced by a bronze mapping or a transform
+- each contract's sources are bronze tables of the same domain, every silver column is produced by a bronze column or a transform, and every transform only uses columns bronze has
 - **enabled** domains contain no `<placeholder>` values
 
 ## Development

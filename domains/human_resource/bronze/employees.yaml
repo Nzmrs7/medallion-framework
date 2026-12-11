@@ -11,14 +11,14 @@ source:
   watermark_column: <last_updated_column>   # incremental only: rows changed since the last run
 source_system: <system_name>
 
-# Canonical (silver) column name → source column. Values are stored as strings; silver casts them.
+# Column name → source column. Raw: values copied as strings, no casting; silver casts them.
 columns:
   employee_id: {column: <source_column_for_employee_id>}
   full_name:   {column: <source_column_for_full_name>}
   department:  {column: <source_column_for_department>}
   job_title:   {column: <source_column_for_job_title>}
-  hire_date:   {column: <source_column_for_hire_date>, format: <date_format e.g. yyyy-MM-dd>}
-  updated_at:  {column: <last_updated_column>, format: <timestamp_format>}
+  hire_date:   {column: <source_column_for_hire_date>}
+  updated_at:  {column: <last_updated_column>}
 
 extra_column: _extra                    # every unmapped column is kept here
 

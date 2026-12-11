@@ -1,5 +1,6 @@
 # Bronze: artist metadata (GET /1/metadata/artist/?inc=tag).
 # One landing file = one response, a list of up to 50 artists; bronze = one row per artist.
+# Raw: fields copied as-is into string columns; tags stay one raw JSON string.
 entity: artists
 source:
   type: file

@@ -159,3 +159,22 @@ def test_contract_columns_come_from_bronze_or_a_transform(path):
     (table,) = contract["schema"]
     missing = {p["name"] for p in table["properties"]} - produced
     assert not missing, f"columns nothing produces: {missing}"
+
+
+def _transform_inputs(expression: str) -> set[str]:
+    """Column names used by a transform like coalesce(a, seconds_to_ms(b)): every identifier
+    that isn't a function name, ignoring quoted arguments such as date formats."""
+    unquoted = re.sub(r"'[^']*'", "", expression)
+    return set(re.findall(r"\b([a-z_][a-z0-9_]*)\b(?!\s*\()", unquoted))
+
+
+@pytest.mark.parametrize("path", CONTRACTS, ids=lambda p: f"{p.parents[1].name}/{p.name}")
+def test_transforms_only_use_bronze_columns(path):
+    settings = custom(load(path))
+    bronze_columns: set[str] = set()
+    for source in settings["source_tables"]:
+        bronze = load(domain_of(path) / "bronze" / f"{source.split('.')[1]}.yaml")
+        bronze_columns |= set(bronze["columns"])
+    for column, expression in settings.get("transforms", {}).items():
+        unknown = _transform_inputs(expression) - bronze_columns
+        assert not unknown, f"{column}: {expression!r} uses columns bronze doesn't have: {unknown}"

@@ -1,5 +1,7 @@
 # Bronze: individual listens (GET /1/user/{user_name}/listens).
 # One landing file = one API page of up to 1000 listens; bronze = one row per listen.
+# Raw: every field is copied as-is into its own string column. No casting, no choosing between
+# fields; silver does all interpretation.
 entity: user_listens
 source:
   type: file
@@ -7,31 +9,30 @@ format: json
 record_path: payload.listens          # relative to the body inside the landing envelope
 source_system: listenbrainz_api
 
-# Canonical (silver) column name → where to find the value. Every value is stored as a string;
-# arrays and objects as JSON strings. A list of paths means "first non-null wins".
+# Column name → JSON path. Values are stored as strings; arrays and objects as JSON strings.
 columns:
-  user_name:          {path: user_name}
-  listened_at:        {path: listened_at, format: epoch_seconds}
-  inserted_at:        {path: inserted_at, format: epoch_seconds}
-  recording_msid:     {path: recording_msid}
-  artist_name:        {path: track_metadata.artist_name}
-  track_name:         {path: track_metadata.track_name}
-  release_name:       {path: track_metadata.release_name}
-  # ListenBrainz's own MusicBrainz match first, then what the user's app submitted
-  recording_mbid:     {path: [track_metadata.mbid_mapping.recording_mbid,
-                              track_metadata.additional_info.recording_mbid]}
-  recording_name:     {path: track_metadata.mbid_mapping.recording_name}
-  release_mbid:       {path: [track_metadata.mbid_mapping.release_mbid,
-                              track_metadata.additional_info.release_mbid]}
-  release_group_mbid: {path: track_metadata.mbid_mapping.release_group_mbid}
-  artist_mbids:       {path: [track_metadata.mbid_mapping.artist_mbids,
-                              track_metadata.additional_info.artist_mbids]}
-  mapped_recording_mbid: {path: track_metadata.mbid_mapping.recording_mbid}   # for mbid_source
-  duration_ms:        {path: track_metadata.additional_info.duration_ms, format: milliseconds}
-  duration:           {path: track_metadata.additional_info.duration, format: seconds}
-  submission_client:  {path: track_metadata.additional_info.submission_client}
-  music_service:      {path: [track_metadata.additional_info.music_service,
-                              track_metadata.additional_info.music_service_name]}
+  user_name:                 {path: user_name}
+  listened_at:               {path: listened_at}
+  inserted_at:               {path: inserted_at}
+  recording_msid:            {path: recording_msid}
+  artist_name:               {path: track_metadata.artist_name}
+  track_name:                {path: track_metadata.track_name}
+  release_name:              {path: track_metadata.release_name}
+  # ListenBrainz's own MusicBrainz match (absent when unmatched)
+  mapped_recording_mbid:     {path: track_metadata.mbid_mapping.recording_mbid}
+  mapped_recording_name:     {path: track_metadata.mbid_mapping.recording_name}
+  mapped_release_mbid:       {path: track_metadata.mbid_mapping.release_mbid}
+  mapped_release_group_mbid: {path: track_metadata.mbid_mapping.release_group_mbid}
+  mapped_artist_mbids:       {path: track_metadata.mbid_mapping.artist_mbids}
+  # What the user's app submitted (free-form, unvalidated)
+  submitted_recording_mbid:  {path: track_metadata.additional_info.recording_mbid}
+  submitted_release_mbid:    {path: track_metadata.additional_info.release_mbid}
+  submitted_artist_mbids:    {path: track_metadata.additional_info.artist_mbids}
+  duration_ms:               {path: track_metadata.additional_info.duration_ms}
+  duration:                  {path: track_metadata.additional_info.duration}
+  submission_client:         {path: track_metadata.additional_info.submission_client}
+  music_service:             {path: track_metadata.additional_info.music_service}
+  music_service_name:        {path: track_metadata.additional_info.music_service_name}
 
 extra_column: _extra                  # every unmapped field is kept here
 

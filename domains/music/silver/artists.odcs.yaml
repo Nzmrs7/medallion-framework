@@ -36,6 +36,9 @@ customProperties:
     value: scd2
   - property: order_by
     value: [_extracted_at, _ingested_at]
+  - property: transforms
+    value:
+      tags: json_array(tags)            # raw JSON string in bronze → array of {tag, count, genre_mbid}
   - property: scd2
     value:
       tracked_columns: [artist_type, area, begin_year, end_year, gender, tags]   # change → new version

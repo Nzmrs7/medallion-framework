@@ -213,22 +213,25 @@ Bronze reads **only files in the landing volume**, in two formats: `json` and `c
 
 Auto Loader is the **reader** for files (an engine detail), not something configs mention.
 
+### Bronze is raw (decided 11 Dec 2026)
+
+Bronze copies each source field, as-is, into its own **string** column: **no casting, no value formats, no choosing between fields** (no "first non-null" fallbacks). Arrays and objects are kept as JSON strings (e.g. artist tags stay one raw JSON column in `artists`). Silver's contract declares all interpretation in `transforms`.
+
 ### Bronze config (YAML)
 
 **JSON** (one landing file = one API page, wrapped in the landing envelope):
 
 ```yaml
-entity: user_listens
-format: json
+entity: user_listens                  # = landing folder = bronze table name
+source: {type: file}
+format: json                          # how to read the file
 record_path: payload.listens          # relative to the body inside the landing envelope
 source_system: listenbrainz_api
-columns:                              # canonical (silver) names → where to find the value
-  user_name:      {path: user_name}
-  listened_at:    {path: listened_at, format: epoch_seconds}
-  recording_msid: {path: recording_msid}
-  artist_name:    {path: track_metadata.artist_name}
-  recording_mbid: {path: [track_metadata.mbid_mapping.recording_mbid,
-                          track_metadata.additional_info.recording_mbid]}   # first non-null
+columns:                              # column name → JSON path, copied as a string
+  user_name:                {path: user_name}
+  listened_at:              {path: listened_at}
+  mapped_recording_mbid:    {path: track_metadata.mbid_mapping.recording_mbid}
+  submitted_recording_mbid: {path: track_metadata.additional_info.recording_mbid}
 extra_column: _extra                  # every unmapped field lands here
 checks:
   required_paths: [user_name, listened_at, recording_msid]
@@ -238,17 +241,17 @@ checks:
 **CSV** (one landing file = many rows):
 
 ```yaml
-entity: spotify_streaming_history
+entity: <entity>
+source: {type: file}
 format: csv
 options: {header: true, delimiter: ",", encoding: UTF-8}
-source_system: spotify_csv
+source_system: <system>
 columns:
-  user_name:   {value: me}                                   # constant
-  listened_at: {column: "End Time", format: "yyyy-MM-dd HH:mm"}
+  listened_at: {column: "End Time"}
   artist_name: {column: "Artist Name"}
 ```
 
-Column mapping options: `path` (JSON path, or a list of paths: first non-null wins), `column` (CSV header), `value` (constant), plus an optional `format` describing how the source writes the value (used by silver when casting).
+Column mapping options: `path` (JSON path) or `column` (CSV header or database column). Nothing else.
 
 ### What `format` changes
 
@@ -278,11 +281,13 @@ Steps 3–8 are shared; only decoding differs by format.
 
 | # | Decision | Status |
 |---|---|---|
-| B1 | Bronze uses **canonical (silver) column names**, so silver is source-agnostic | Recommended |
-| B2 | **Path fallbacks** (first non-null of several paths) allowed in bronze: still extraction, no type logic | Recommended |
-| B3 | Source **value formats** (e.g. `epoch_seconds`, `yyyy-MM-dd HH:mm`) are **declared in the bronze config**; bronze stores the value untouched; silver uses the declaration when casting, so parse failures go to silver's quarantine | Recommended, to confirm |
-| B4 | One landing folder can feed **several bronze tables** (e.g. `artists` and `artist_tags` via a second config with `record_path` into the tag list, carrying parent fields) | Recommended, to confirm |
-| B5 | Append-only; columns added to a config are added to the table (older rows null until a rebuild from landing) | Recommended |
+| B1 | Bronze column names are chosen in the config (readable names, one per source field) | Decided |
+| B2 | No fallbacks in bronze: each source field gets its own column; silver combines them (e.g. `coalesce`) | **Decided:** bronze is raw |
+| B3 | No value formats or casting in bronze: silver interprets raw strings via contract `transforms` (e.g. `epoch_seconds(listened_at)`, `to_date(hire_date, 'yyyy-MM-dd')`) | **Decided:** bronze is raw |
+| B4 | Nested lists stay raw JSON columns (artist tags in `artists`); no extra bronze tables for them | **Decided** |
+| B5 | Append-only; columns added to a config are added to the table (older rows null until a rebuild from landing) | Decided |
+
+Consequence to remember: because value formats now live in silver contracts, two sources feeding one silver table must either write values the same way, or the contract's transforms must handle both. Revisit if a second source for the same table appears.
 
 ### Bronze checks
 
@@ -605,7 +610,7 @@ medallion-framework/
 │   │
 │   └── silver/
 │       ├── contract.py        read an ODCS contract
-│       ├── cast.py            string → contract types, using the bronze-declared formats
+│       ├── cast.py            apply contract transforms, cast to contract types
 │       ├── quality.py         required fields, quality rules, quarantine
 │       ├── load.py            merge and scd2
 │       └── build.py           runs one silver table: read → cast → validate → dedupe → load
@@ -727,7 +732,7 @@ The first entity end to end is the real work; every entity after it should mostl
 | Framework repo name | e.g. `medallion-framework`, `lakehouse-framework`, `music-lakehouse` | **Decided:** `medallion-framework` |
 | Extraction repo name | Keep `music-data-platform` or rename (e.g. `listenbrainz-extractor`) | Rename: it no longer is the whole platform |
 | Gold tool | Own SQL runner, dbt, Lakeflow Declarative Pipelines, SQLMesh | **Leaning dbt** (industry standard, tests/contracts/lineage built in). Depends on SQL warehouse availability and plan. Gold parked until bronze and silver work; write models as plain `SELECT`s so the choice stays cheap to change |
-| Bronze B3 / B4, silver S4 / S6 | See §7 and the chat review | To confirm: formats declared in bronze config; artist tags as own bronze table; `quality_actions` by rule id; DQX spike |
+| Silver S4 / S6 | See §8 | To confirm: `quality_actions` by rule id; DQX spike. (B2–B4 decided: bronze is raw, §7) |
 | ~~Data dumps~~ | — | **Out of scope for now** (dropped 10 Dec 2026); revisit only after the API path works end to end |
 | Cross-repo trigger | File arrival trigger, extractor triggers job, or two schedules | File arrival trigger |
 | v2 catalog during migration | `music_v2` side by side, or drop and rebuild `music` directly | Side by side |
