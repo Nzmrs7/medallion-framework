@@ -178,3 +178,39 @@ def test_transforms_only_use_bronze_columns(path):
     for column, expression in settings.get("transforms", {}).items():
         unknown = _transform_inputs(expression) - bronze_columns
         assert not unknown, f"{column}: {expression!r} uses columns bronze doesn't have: {unknown}"
+
+
+JOBS = sorted(d / "job.yml" for d in DOMAINS if (d / "job.yml").exists())
+
+
+def test_bundle_includes_domain_jobs():
+    bundle = load(ROOT / "databricks.yml")
+    assert "domains/*/job.yml" in bundle["include"]
+    for target in bundle["targets"].values():  # development mode pauses every trigger
+        assert target.get("mode") != "development"
+
+
+@pytest.mark.parametrize("path", JOBS, ids=lambda p: p.parent.name)
+def test_job_runs_bronze_for_its_domain_on_ready_marker(path):
+    domain_dir = path.parent
+    domain = load(domain_dir / "domain.yaml")
+    (job,) = load(path)["resources"]["jobs"].values()
+
+    trigger = job["trigger"]
+    assert trigger["pause_status"] == "UNPAUSED"
+    assert trigger["file_arrival"]["url"] == f"/Volumes/{domain['catalog']}/raw/landing/_ready/"
+    assert job["max_concurrent_runs"] == 1
+
+    env_keys = {e["environment_key"] for e in job["environments"]}
+    for task in job["tasks"]:
+        script = (domain_dir / task["spark_python_task"]["python_file"]).resolve()
+        assert script == ROOT / "entrypoints" / "run_bronze.py"
+        params = task["spark_python_task"]["parameters"]
+        assert params[params.index("--domain") + 1] == domain_dir.name
+        assert task["environment_key"] in env_keys
+
+
+def test_enabled_domains_have_a_job():
+    for d in DOMAINS:
+        if load(d / "domain.yaml").get("enabled", True):
+            assert (d / "job.yml").exists(), f"{d.name}: enabled domain without job.yml"

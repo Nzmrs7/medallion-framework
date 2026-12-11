@@ -52,6 +52,7 @@ medallion-framework/
 ├── domains/                   DEFINITIONS, one folder per domain
 │   ├── music/
 │   │   ├── domain.yaml        catalog, owner, enabled
+│   │   ├── job.yml            Databricks job: bronze, started by the ready marker
 │   │   ├── bronze/            user_listens.yaml, artists.yaml
 │   │   └── silver/            listens.odcs.yaml, artists.odcs.yaml
 │   └── human_resource/        placeholder: database source
@@ -59,6 +60,7 @@ medallion-framework/
 │       ├── connections.yaml   connection names → secret names (never credentials)
 │       ├── bronze/            employees.yaml (source type: database)
 │       └── silver/            employees.odcs.yaml
+├── databricks.yml             Databricks Asset Bundle: deploys code + every domains/*/job.yml
 ├── schemas/                   JSON Schemas (in YAML) that validate every domain file
 ├── tests/                     mirrors framework/; tests/domains validates all YAML
 └── docs/design.md             the full design
@@ -119,6 +121,24 @@ What a run does, per entity:
 4. **Check structure**: a file with no records, or a required path missing in every record of a file, fails the run, naming the file. Nothing from that batch is written, and on Databricks the checkpoint doesn't move, so the files are read again after the config is fixed.
 5. **Append** with the lineage columns: `source_system`, `_source_file`, `_run_id`, `_page`, `_record_index`, `_extracted_at`, `_ingested_at`.
 
+## Deploying to Databricks
+
+The bronze job starts when a **ready marker** lands in `/Volumes/<catalog>/raw/landing/_ready/` ([landing contract §6](LANDING_CONTRACT.md#6-ready-marker)). The producer writes one marker after each complete delivery. The trigger watches only `_ready/` because file-arrival triggers stop working on folders with more than 10,000 files, and landing keeps every file.
+
+```bash
+# once: the folder the trigger watches must exist
+databricks fs mkdir dbfs:/Volumes/music/raw/landing/_ready
+
+# deploy (repeat after every change)
+databricks bundle validate
+databricks bundle deploy
+
+# run by hand, without waiting for a marker
+databricks bundle run music_bronze
+```
+
+A run with nothing new finishes quickly: Auto Loader decides which files are new, so an extra marker never loads anything twice.
+
 ## Silver contracts
 
 Standard ODCS v3.1.0: columns, `logicalType`, `required`, `primaryKey` + `primaryKeyPosition`, `logicalTypeOptions` and quality rules. Engine settings go in `customProperties`: `source_tables`, `load_type` (`append` / `merge` / `scd2`), `order_by`, `transforms` and `scd2.tracked_columns`. Quality rule failures are **warnings**: rows are still loaded, and the failures are recorded.
@@ -134,6 +154,7 @@ All configuration is YAML (2-space indentation, values that could be misread are
 - each contract has a primary key (positions 1, 2, 3…, all required), a valid load type, SCD2 tracked columns that exist
 - each contract's sources are bronze tables of the same domain, every silver column is produced by a bronze column or a transform, and every transform only uses columns bronze has
 - **enabled** domains contain no `<placeholder>` values
+- each `job.yml` runs bronze for its own domain, and its file-arrival trigger watches that domain's `landing/_ready/`
 
 ## Development
 

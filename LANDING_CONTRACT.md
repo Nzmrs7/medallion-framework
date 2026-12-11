@@ -20,6 +20,8 @@ Producers today: [music-data-platform](https://github.com/Nzmrs7/music-data-plat
 
 One folder per entity. Never mix two entities, or two formats, in one folder.
 
+Folders starting with `_` are reserved for the framework (e.g. `_ready/`, §6). Entity names can't start with `_`, so bronze never reads them.
+
 ## 2. File naming
 
 ```
@@ -69,13 +71,28 @@ Other formats (JSONL, Parquet) and non-file sources (streams, databases) are out
 4. **At-least-once is fine.** The same record may arrive in more than one file (retries, overlapping windows). Silver deduplicates on the primary key in its contract.
 5. **No secrets or credentials** in files or paths.
 
-## 6. Onboarding a new producer
+## 6. Ready marker
+
+After a delivery is **complete** (every file of the run uploaded), the producer writes one marker:
+
+```
+/Volumes/<catalog>/raw/landing/_ready/<UTC time>.json      e.g. _ready/20261212T061204Z.json
+{"producer": "music-data-platform", "ready_at": "2026-12-12T06:12:04+00:00"}
+```
+
+- The domain's bronze job has a **file-arrival trigger on `_ready/` only**, so it starts right after a complete delivery.
+- **No marker after a failed run.** Bronze then doesn't start on half a delivery; the files already uploaded are picked up after the next successful run.
+- **One new marker per run**, never overwritten. `_ready/` grows by one small file a run, far below Databricks' 10,000-file limit for file-arrival triggers; the entity folders can grow without limit.
+- The marker only says **when** to run. Auto Loader still decides **which** files are new, so a missing or extra marker never loses or duplicates data.
+- Producers without a marker can still be loaded: run the bronze job by hand or give it a schedule.
+
+## 7. Onboarding a new producer
 
 1. Pick the entity name (lowercase `snake_case`).
-2. Write files following §1–§5.
+2. Write files following §1–§5, then a ready marker (§6) after each complete delivery.
 3. Add `domains/<domain>/bronze/<entity>.yaml` mapping the source's fields to an existing silver contract's columns (or add a new contract in `domains/<domain>/silver/` for a new entity).
 4. Open a pull request. CI validates the config.
 
-## 7. Not covered here: database sources
+## 8. Not covered here: database sources
 
 A domain can also read a database directly (see `domains/human_resource/` for a placeholder example). Those sources don't go through landing, so this contract doesn't apply to them; their bronze tables are append-only history instead.

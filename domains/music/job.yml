@@ -1,0 +1,39 @@
+# Bronze job for the music domain.
+#
+# Started by the ready marker: music-data-platform writes one small file to
+# /Volumes/music/raw/landing/_ready/ after every complete delivery (LANDING_CONTRACT.md §6).
+# The trigger watches only that folder (one file per run), so it stays far below the
+# 10,000-file limit of file-arrival triggers while the entity folders keep every file.
+# Auto Loader still decides which landing files are new; the marker only decides when.
+resources:
+  jobs:
+    music_bronze:
+      name: music-bronze
+      max_concurrent_runs: 1 # a marker landing mid-run queues one more run, never two at once
+      queue:
+        enabled: true
+
+      trigger:
+        pause_status: UNPAUSED
+        file_arrival:
+          url: /Volumes/music/raw/landing/_ready/
+          min_time_between_triggers_seconds: 60
+
+      tasks:
+        - task_key: bronze
+          environment_key: default
+          spark_python_task:
+            python_file: ../../entrypoints/run_bronze.py
+            parameters: ["--domain", "music"]
+
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "2"
+            dependencies:
+              - pyyaml>=6.0
+              - jsonschema>=4.20
+
+      email_notifications:
+        on_failure:
+          - ${workspace.current_user.userName}

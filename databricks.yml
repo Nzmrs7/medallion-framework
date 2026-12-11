@@ -1,0 +1,25 @@
+# Databricks Asset Bundle: deploys this repo's code and every domain's jobs.
+#
+#   databricks bundle validate
+#   databricks bundle deploy
+#
+# The workspace comes from DATABRICKS_HOST (or your CLI profile). Each domain defines its
+# jobs in domains/<domain>/job.yml; adding a domain adds its file, nothing here changes.
+bundle:
+  name: medallion-framework
+
+include:
+  - domains/*/job.yml
+
+sync:
+  exclude:
+    - tests/**
+    - docs/**
+
+targets:
+  # No "mode: development" on purpose: development mode pauses every trigger,
+  # so the bronze job would never start when a ready marker lands.
+  main:
+    default: true
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}

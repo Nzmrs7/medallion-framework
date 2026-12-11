@@ -592,11 +592,13 @@ The extraction repo lands and uploads files; the framework job then has to run. 
 
 | Option | How | Trade-off |
 |---|---|---|
-| **File arrival trigger** | The Databricks job starts when new files appear in the landing volume | Fully decoupled: the extractor doesn't need to know the job exists |
+| File arrival trigger on landing | The Databricks job starts when new files appear in the landing volume | Decoupled, but **doesn't scale here**: a trigger on a volume path is limited to 10,000 files, and landing keeps every file forever |
+| **Ready marker + file arrival trigger** | The extractor writes one marker to `landing/_ready/` after a complete delivery; the trigger watches only `_ready/` | Starts right after a delivery, never on half a delivery; `_ready/` grows one file per run. Small change in both repos |
+| Archive processed files | Move files out of landing after bronze, so landing stays small | Breaks "landing is permanent"; rebuilds read two places |
 | Extractor triggers the job | The extract workflow's last step runs the framework job by name | Simple, but couples the extractor to the framework |
 | Two schedules | Extract at 14:05, transform at 15:00 | Simplest, but breaks if extraction runs late |
 
-Leaning: file arrival trigger (matches "landing is the only interface"). Check its limits in the Databricks docs before relying on it.
+**Decided (12 Dec 2026): ready marker + file arrival trigger.** See `LANDING_CONTRACT.md` §6. The marker only says *when*; Auto Loader still decides *which* files are new. Job definition: `domains/<domain>/job.yml`, deployed with the bundle in `databricks.yml`.
 
 ### Out of scope for now
 
@@ -754,7 +756,7 @@ The first entity end to end is the real work; every entity after it should mostl
 | S4 quality actions | fail / warn / quarantine per rule | **Decided:** warn only. No `quality_actions`, no quarantine table; rows are loaded and failures recorded |
 | S6 DQX | Use DQX as the check engine, or build our own | Leaning DQX as the engine, with our own small contract → DQX-checks translation (its contract generator supports ODCS v3.0.x only); confirm with a spike |
 | ~~Data dumps~~ | — | **Out of scope for now** (dropped 10 Dec 2026); revisit only after the API path works end to end |
-| Cross-repo trigger | File arrival trigger, extractor triggers job, or two schedules | File arrival trigger |
+| Cross-repo trigger | File arrival trigger, ready marker, archive, extractor triggers job, or two schedules | **Decided:** ready marker in `landing/_ready/` + file arrival trigger on that folder (plain trigger on landing hits the 10,000-file limit) |
 | v2 catalog during migration | `music_v2` side by side, or drop and rebuild `music` directly | Side by side |
 | `_extra` column type | `VARIANT` or JSON string | `VARIANT` if the runtime supports it |
 | SCD2 tracked columns for artists | Which attributes create a new version | Type, area, genre tags (type 2); name (type 1) |
