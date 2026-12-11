@@ -14,7 +14,7 @@ Each **domain** is a folder of YAML: bronze configs that say where data comes fr
 | Design ([docs/design.md](docs/design.md)) | ✅ Agreed |
 | Repo layout, landing contract, domain configs, config validation in CI | ✅ Done |
 | Bronze engine (JSON and CSV files) | ⏳ Next |
-| Silver engine (ODCS contracts, casts, quarantine, merge, SCD2) | ⬜ |
+| Silver engine (ODCS contracts, transforms + casts, quality warnings, merge, SCD2) | ⬜ |
 | Database reader (for domains like `human_resource`) | ⬜ Later |
 | Gold (SQL models; tool open, leaning dbt) | ⬜ Later |
 
@@ -100,7 +100,7 @@ A database source replaces `format` and `record_path` with `connection`, `table`
 
 ## Silver contracts
 
-Standard ODCS v3.1.0: columns, `logicalType`, `required`, `primaryKey` + `primaryKeyPosition`, `logicalTypeOptions` and quality rules. Engine settings go in `customProperties`: `source_tables`, `load_type` (`append` / `merge` / `scd2`), `order_by`, `transforms`, `scd2.tracked_columns` and `quality_actions`.
+Standard ODCS v3.1.0: columns, `logicalType`, `required`, `primaryKey` + `primaryKeyPosition`, `logicalTypeOptions` and quality rules. Engine settings go in `customProperties`: `source_tables`, `load_type` (`append` / `merge` / `scd2`), `order_by`, `transforms` and `scd2.tracked_columns`. Quality rule failures are **warnings**: rows are still loaded, and the failures are recorded.
 
 `transforms` is where raw bronze strings are interpreted, e.g. `listened_at: epoch_seconds(listened_at)` or `recording_mbid: coalesce(mapped_recording_mbid, submitted_recording_mbid)`. A column without a transform is a plain cast of the bronze column with the same name.
 
@@ -110,7 +110,7 @@ All configuration is YAML (2-space indentation, values that could be misread are
 
 - domain, connection and bronze files against the schemas in `schemas/`
 - each bronze file name equals its entity, and database sources use a declared connection
-- each contract has a primary key (positions 1, 2, 3…, all required), a valid load type, SCD2 tracked columns that exist, and quality actions for real rule ids
+- each contract has a primary key (positions 1, 2, 3…, all required), a valid load type, SCD2 tracked columns that exist
 - each contract's sources are bronze tables of the same domain, every silver column is produced by a bronze column or a transform, and every transform only uses columns bronze has
 - **enabled** domains contain no `<placeholder>` values
 

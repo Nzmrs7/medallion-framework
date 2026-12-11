@@ -59,7 +59,3 @@ customProperties:
       mbid_source: mbid_source(mapped_recording_mbid, submitted_recording_mbid)
       duration_ms: coalesce(duration_ms, seconds_to_ms(duration))
       music_service: coalesce(music_service, music_service_name)
-  - property: quality_actions           # fail | warn | quarantine, by rule id
-    value: {listens_not_empty: warn}
-  - property: quarantine
-    value: {fail_above_pct: 5}

@@ -123,7 +123,6 @@ music
 │   └── listenbrainz_users
 ├── silver
 │   ├── listens                           merge
-│   ├── listens_quarantine                rows that failed the contract
 │   ├── artists                           SCD2
 │   ├── artist_tags
 │   └── users
@@ -216,6 +215,20 @@ Auto Loader is the **reader** for files (an engine detail), not something config
 ### Bronze is raw (decided 11 Dec 2026)
 
 Bronze copies each source field, as-is, into its own **string** column: **no casting, no value formats, no choosing between fields** (no "first non-null" fallbacks). Arrays and objects are kept as JSON strings (e.g. artist tags stay one raw JSON column in `artists`). Silver's contract declares all interpretation in `transforms`.
+
+### Where file sources are read from (decided 11 Dec 2026)
+
+The location is derived, not written in the bronze config:
+
+```
+/Volumes/<catalog>/raw/landing/<entity>/
+          │                     └── entity, from the bronze config's file name (e.g. user_listens)
+          └── catalog, from domains/<domain>/domain.yaml (e.g. music)
+
+→ /Volumes/music/raw/landing/user_listens/   (Auto Loader reads every ingest_date=…/ below it)
+```
+
+`framework/common/naming.py` builds it. Only if a folder name differs from the entity does the config say so, with `source.landing_folders`.
 
 ### Bronze config (YAML)
 
@@ -351,8 +364,6 @@ customProperties:
     value:
       listened_at: epoch_seconds
       recording_mbid: coalesce(mapped_recording_mbid, submitted_recording_mbid)
-  - property: quarantine
-    value: {enabled: true, fail_above_pct: 5}
 ```
 
 ### Named transforms (registry, written once in Python)
@@ -370,9 +381,9 @@ Plain casts can't handle everything. Examples:
 
 1. **Incremental read**: only bronze rows newer than the latest `_loaded_at` this silver table has seen, per source table.
 2. **Cast** each column (type + named transform).
-3. **Cast-failure check**: raw value non-null but cast result null → row goes to quarantine.
+3. **Cast-failure check**: raw value non-null but cast result null → warning (row still loaded, value null).
 4. **Required-field and quality checks** from the contract.
-5. **Quarantine** failing rows into `silver.<table>_quarantine` with a reason; **fail** if they exceed the threshold.
+5. **Warn, don't block**: failing rows are still loaded; every failure is recorded (DQX `_warnings`, summarised in `dq_results`). The one exception: rows with a null primary key can't be merged, so they are skipped and reported as a warning.
 6. **Dedupe** on the primary key; newest by `order_by` wins.
 7. **Load** by `load_type`.
 8. **Key checks**: no null or duplicate keys (fail).
@@ -458,10 +469,9 @@ Each check is a query returning the bad rows: dimension keys unique, every fact 
 | Change / problem | Where caught | Action |
 |---|---|---|
 | New field added by the API | Bronze (field inventory) | Flows into `_extra`; logged in `schema_history` |
-| Type changed (e.g. number → string) | Silver (cast) | Bronze unaffected (all strings); casts handle it or the rows are quarantined |
+| Type changed (e.g. number → string) | Silver (cast) | Bronze unaffected (all strings); casts handle it, or failures are warned |
 | Optional field missing / null-rate jump | Silver | **Warn** |
-| A few rows fail a cast | Silver | **Quarantine** + warn |
-| Quarantined rows above threshold | Silver | **Fail** |
+| Rows fail a cast or a quality rule | Silver | **Warn** (rows still loaded, failures recorded) |
 | Required field missing or renamed | Silver | **Fail** |
 | Structure changed (0 records from a non-empty page) | Bronze | **Fail** |
 | Duplicate or null keys | Silver / gold checks | **Fail** |
@@ -519,7 +529,7 @@ Each repo has its own CI. The rows below are for the framework repo; the extract
 
 - **Unity Catalog lineage**: table- and column-level lineage for Spark/SQL writes shows the blast radius of a broken column (which silver/gold tables and dashboards depend on it).
 - **Row-level lineage**: `_run_id`, `_source_file`, `_page`, `_record_index` carried from bronze to silver: any bad row traces back to its exact API response.
-- **Observability dashboard** on `raw.dq_results` and `raw.schema_history`: failures, warnings, quarantine counts, null rates and new fields over time.
+- **Observability dashboard** on `raw.dq_results` and `raw.schema_history`: failures, warnings, null rates and new fields over time.
 - **Alerts**: job failure emails (Databricks + GitHub Actions); optional Slack/Teams for warnings.
 
 ---
@@ -562,7 +572,7 @@ Any producer that follows it (the API extractor, a person dropping a CSV) can be
 | Source configs (`config/sources/*.yaml`) | ✅ | |
 | Extract workflow (GitHub Actions, daily) | ✅ | |
 | Bronze configs, readers, flattener, drift checks | | ✅ |
-| ODCS contracts, silver engine, SCD2, quarantine | | ✅ |
+| ODCS contracts, silver engine, SCD2, quality warnings | | ✅ |
 | Gold `.sql` files + runner, mart contracts | | ✅ |
 | Databricks Asset Bundle + job (bronze → silver → gold) | | ✅ |
 | Dashboard | | ✅ |
@@ -611,7 +621,7 @@ medallion-framework/
 │   └── silver/
 │       ├── contract.py        read an ODCS contract
 │       ├── cast.py            apply contract transforms, cast to contract types
-│       ├── quality.py         required fields, quality rules, quarantine
+│       ├── quality.py         quality rules as warnings (planned: DQX)
 │       ├── load.py            merge and scd2
 │       └── build.py           runs one silver table: read → cast → validate → dedupe → load
 │
@@ -676,7 +686,7 @@ For database sources, bronze is the history (the database overwrites and deletes
 | Extract | `STATS` dict + hand-written functions | Source YAML + pagination strategies | Medium (low priority: v1 works) |
 | Landing | Envelope, permanent | Unchanged | — |
 | Bronze | Whole API page as one JSON string | Flattened rows, all strings, `_extra`, drift checks | **Large** |
-| Silver | Hand-written parser per table; generic incremental/dedupe/MERGE/checks | ODCS contracts + generic caster + quarantine + SCD2; keeps the generic loading pieces | Medium |
+| Silver | Hand-written parser per table; generic incremental/dedupe/MERGE/checks | ODCS contracts + generic caster + quality warnings + SCD2; keeps the generic loading pieces | Medium |
 | Gold | SQL strings in Python | `.sql` files + runner, SCD2 dims, point-in-time joins, mart contracts | Small–medium |
 | Facts | Sitewide stats (already aggregated) | Individual listens only; all aggregations computed by us | New |
 | Config format | Python dicts | YAML everywhere; ODCS for contracts | — |
@@ -713,7 +723,7 @@ Consequence: between step 3 and step 5 the v1 tables and dashboard stop refreshi
 ## 17. Build order
 
 1. **Bronze engine + one entity** (`listenbrainz_user_listens`): JSON reader, flattener, `_extra`, lineage, drift checks.
-2. **Silver engine for that entity**: ODCS contract loader, casts + named transforms, quarantine, dedupe, `merge`, `dq_results`.
+2. **Silver engine for that entity**: ODCS contract loader, transforms + casts, quality warnings, dedupe, `merge`, `dq_results`.
 3. **More entities as config only** (artists, users). If the framework is right, each is quick.
 4. **SCD2** load type for `artists`.
 5. **Gold** to `.sql` files + runner; `dim_artist` from SCD2 + point-in-time `fact_listen`; marts; mart contracts.
@@ -732,7 +742,8 @@ The first entity end to end is the real work; every entity after it should mostl
 | Framework repo name | e.g. `medallion-framework`, `lakehouse-framework`, `music-lakehouse` | **Decided:** `medallion-framework` |
 | Extraction repo name | Keep `music-data-platform` or rename (e.g. `listenbrainz-extractor`) | Rename: it no longer is the whole platform |
 | Gold tool | Own SQL runner, dbt, Lakeflow Declarative Pipelines, SQLMesh | **Leaning dbt** (industry standard, tests/contracts/lineage built in). Depends on SQL warehouse availability and plan. Gold parked until bronze and silver work; write models as plain `SELECT`s so the choice stays cheap to change |
-| Silver S4 / S6 | See §8 | To confirm: `quality_actions` by rule id; DQX spike. (B2–B4 decided: bronze is raw, §7) |
+| S4 quality actions | fail / warn / quarantine per rule | **Decided:** warn only. No `quality_actions`, no quarantine table; rows are loaded and failures recorded |
+| S6 DQX | Use DQX as the check engine, or build our own | Leaning DQX as the engine, with our own small contract → DQX-checks translation (its contract generator supports ODCS v3.0.x only); confirm with a spike |
 | ~~Data dumps~~ | — | **Out of scope for now** (dropped 10 Dec 2026); revisit only after the API path works end to end |
 | Cross-repo trigger | File arrival trigger, extractor triggers job, or two schedules | File arrival trigger |
 | v2 catalog during migration | `music_v2` side by side, or drop and rebuild `music` directly | Side by side |
