@@ -13,8 +13,8 @@ Each **domain** is a folder of YAML: bronze configs that say where data comes fr
 |---|---|
 | Design ([docs/design.md](docs/design.md)) | ✅ Agreed |
 | Repo layout, landing contract, domain configs, config validation in CI | ✅ Done |
-| Bronze engine (JSON and CSV files) | ⏳ Next |
-| Silver engine (ODCS contracts, transforms + casts, quality warnings, merge, SCD2) | ⬜ |
+| Bronze engine (JSON and CSV files) + `run_bronze` entry point | ✅ Done |
+| Silver engine (ODCS contracts, transforms + casts, quality warnings, merge, SCD2) | ⏳ Next |
 | Database reader (for domains like `human_resource`) | ⬜ Later |
 | Gold (SQL models; tool open, leaning dbt) | ⬜ Later |
 
@@ -98,6 +98,27 @@ extra_column: _extra             # every field not listed is kept here
 
 A database source replaces `format` and `record_path` with `connection`, `table` and `mode` (`snapshot`, or `incremental` with a `watermark_column`). See [`domains/human_resource/bronze/employees.yaml`](domains/human_resource/bronze/employees.yaml).
 
+## Running bronze
+
+```bash
+# On Databricks (job task): new files only, via Auto Loader → <catalog>.bronze.<entity> (Delta)
+python entrypoints/run_bronze.py --domain music
+
+# Locally: every file under a landing folder → Parquet (no checkpoint: reruns read everything)
+python entrypoints/run_bronze.py --domain music --mode batch \
+    --landing-root tests/fixtures/music/landing --output /tmp/bronze
+
+# One entity only
+python entrypoints/run_bronze.py --domain music --entity user_listens
+```
+
+What a run does, per entity:
+1. **Find files**: Auto Loader on Databricks (a checkpoint per landing folder remembers what's done), or every file in batch mode.
+2. **Unwrap and explode** (JSON): `_meta` becomes lineage, `record_path` inside `payload` gives one row per record.
+3. **Copy fields raw**: each mapped path or column becomes a string column; everything unmapped goes to `_extra` as JSON.
+4. **Check structure**: a file with no records, or a required path missing in every record of a file, fails the run, naming the file. Nothing from that batch is written, and on Databricks the checkpoint doesn't move, so the files are read again after the config is fixed.
+5. **Append** with the lineage columns: `source_system`, `_source_file`, `_run_id`, `_page`, `_record_index`, `_extracted_at`, `_ingested_at`.
+
 ## Silver contracts
 
 Standard ODCS v3.1.0: columns, `logicalType`, `required`, `primaryKey` + `primaryKeyPosition`, `logicalTypeOptions` and quality rules. Engine settings go in `customProperties`: `source_tables`, `load_type` (`append` / `merge` / `scd2`), `order_by`, `transforms` and `scd2.tracked_columns`. Quality rule failures are **warnings**: rows are still loaded, and the failures are recorded.
@@ -119,7 +140,7 @@ All configuration is YAML (2-space indentation, values that could be misread are
 ```bash
 python -m venv .venv
 source .venv/bin/activate          # Git Bash on Windows: source .venv/Scripts/activate
-pip install -e ".[dev]"
+pip install -e ".[dev,spark]"   # spark: local PySpark for the engine tests (also needs Java)
 pytest -q
 ruff check . && ruff format --check .
 ```

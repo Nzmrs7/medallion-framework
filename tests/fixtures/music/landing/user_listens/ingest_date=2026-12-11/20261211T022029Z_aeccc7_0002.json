@@ -1,0 +1,5 @@
+{"_meta": {"run_id": "20261211T022029Z_aeccc7", "entity": "user_listens", "page": 2, "extracted_at": "2026-12-11T02:20:31.000000+00:00"}, "payload": {"payload": {"count": 1, "user_id": "anna", "listens": [
+  {"inserted_at": 1771414000, "listened_at": 1771413990, "recording_msid": "fd0cad33-0000-0000-0000-000000000004", "user_name": "anna",
+   "track_metadata": {"artist_name": "Radiohead", "track_name": "Reckoner", "release_name": "In Rainbows",
+     "mbid_mapping": {"artist_mbids": ["a74b1b7f-71a5-4011-9441-d0b5e4122711"], "recording_mbid": "rec-0004"}}}
+]}}}

@@ -1,0 +1,11 @@
+{"_meta": {"run_id": "20261211T022029Z_aeccc7", "entity": "user_listens", "page": 1, "extracted_at": "2026-12-11T02:20:30.123456+00:00"}, "payload": {"payload": {"count": 3, "latest_listen_ts": 1771414109, "oldest_listen_ts": 1700000000, "user_id": "rob", "listens": [
+  {"inserted_at": 1771414107, "listened_at": 1771414109, "recording_msid": "fd0cad33-0000-0000-0000-000000000001", "user_name": "rob",
+   "track_metadata": {"artist_name": "Röyksopp", "track_name": "Some Resolve", "release_name": "Profound Mysteries II",
+     "additional_info": {"artist_mbids": ["1c70a3fc-0000-0000-0000-000000000001"], "recording_mbid": "30d08f4c-0000-0000-0000-000000000001", "duration_ms": 402390, "submission_client": "navidrome", "tracknumber": 10},
+     "mbid_mapping": {"artist_mbids": ["1c70a3fc-0000-0000-0000-000000000001"], "recording_mbid": "30d08f4c-0000-0000-0000-000000000001", "recording_name": "Some Resolve", "release_mbid": "e96c2e7b-0000-0000-0000-000000000001", "release_group_mbid": "1d98b0bc-0000-0000-0000-000000000001", "url_rels": [{"type": "free streaming", "url": "https://example.com"}]}}},
+  {"inserted_at": 1771400005, "listened_at": 1771400000, "recording_msid": "fd0cad33-0000-0000-0000-000000000002", "user_name": "rob",
+   "track_metadata": {"artist_name": "Someone", "track_name": "Something", "release_name": null,
+     "additional_info": {"recording_mbid": "sub-0001", "duration": "200", "music_service": "spotify.com"}}},
+  {"inserted_at": 1771300003, "listened_at": 1771300000, "recording_msid": "fd0cad33-0000-0000-0000-000000000003", "user_name": "rob",
+   "track_metadata": {"artist_name": "Nobody", "track_name": "Nothing"}}
+]}}}

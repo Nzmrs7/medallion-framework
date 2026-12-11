@@ -23,6 +23,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -e ".[dev]"
-      - name: Validate configs and contracts, run tests
+      # Java for local Spark, so the bronze engine tests run here instead of being skipped.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: pip install -e ".[dev,spark]"
+      - name: Validate domain configs, run engine tests on local Spark
         run: pytest -q

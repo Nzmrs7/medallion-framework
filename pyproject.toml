@@ -1,7 +1,7 @@
 [project]
 name = "medallion-framework"
 version = "0.1.0"
-description = "Config-driven medallion framework (landing -> bronze -> silver -> gold) for Databricks"
+description = "Config-driven medallion framework (landing -> bronze -> silver) for Databricks"
 requires-python = ">=3.10"
 dependencies = [
     "pyyaml>=6.0",
@@ -27,6 +27,10 @@ include = ["framework*", "entrypoints*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+filterwarnings = [
+    # local runs without pyarrow: Spark falls back to plain Python UDFs, which is fine for tests
+    "ignore:Arrow optimization failed:RuntimeWarning",
+]
 
 [tool.ruff]
 line-length = 100

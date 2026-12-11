@@ -302,6 +302,15 @@ Steps 3–8 are shared; only decoding differs by format.
 
 Consequence to remember: because value formats now live in silver contracts, two sources feeding one silver table must either write values the same way, or the contract's transforms must handle both. Revisit if a second source for the same table appears.
 
+### Implementation notes (bronze, as built)
+
+- **Checkpoint per landing folder**: `/Volumes/<catalog>/raw/checkpoints/bronze/<entity>/<folder>/`; one Auto Loader stream per folder, `availableNow`, `foreachBatch` → checks → Delta append (`mergeSchema` on, so new config columns are added).
+- **A failed check writes nothing** from that batch, and the checkpoint doesn't move: the same files are read again after the config is fixed.
+- **No caching** (`persist`/`localCheckpoint`): serverless compute doesn't support it, so JSON is parsed twice (checks, then rows).
+- **CSV** files are found by Auto Loader, then re-read one by one by path and combined by column name, so files with different column orders still line up.
+- **Batch mode** (local) reads every file each time and writes Parquet: for development and tests only.
+- **Lineage columns are typed** (`_page`, `_record_index` int; `_extracted_at`, `_ingested_at` timestamp); all source fields stay strings.
+
 ### Bronze checks
 
 | Check | Result |
@@ -722,7 +731,7 @@ Consequence: between step 3 and step 5 the v1 tables and dashboard stop refreshi
 
 ## 17. Build order
 
-1. **Bronze engine + one entity** (`listenbrainz_user_listens`): JSON reader, flattener, `_extra`, lineage, drift checks.
+1. ✅ **Bronze engine** (done 11 Dec 2026): JSON and CSV readers, envelope unwrap, `record_path`, raw string columns, `_extra`, lineage, structural checks, Auto Loader mode (Databricks) and batch mode (local), `run_bronze` entry point; tested on local Spark with fixtures shaped like the real landing files.
 2. **Silver engine for that entity**: ODCS contract loader, transforms + casts, quality warnings, dedupe, `merge`, `dq_results`.
 3. **More entities as config only** (artists, users). If the framework is right, each is quick.
 4. **SCD2** load type for `artists`.
