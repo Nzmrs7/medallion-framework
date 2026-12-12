@@ -1,0 +1,30 @@
+name: deploy
+
+# Deploys the Databricks jobs (databricks.yml + domains/*/job.yml) on every push to main.
+# Nothing to install locally: the Databricks CLI runs on the GitHub runner.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # "Run workflow" button
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: databricks/setup-cli@main
+      # The bronze trigger watches this folder; creating it again is harmless.
+      - name: Create the ready-marker folder
+        run: databricks fs mkdir dbfs:/Volumes/music/raw/landing/_ready
+      - run: databricks bundle validate
+      - run: databricks bundle deploy

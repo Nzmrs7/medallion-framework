@@ -125,17 +125,9 @@ What a run does, per entity:
 
 The bronze job starts when a **ready marker** lands in `/Volumes/<catalog>/raw/landing/_ready/` ([landing contract §6](LANDING_CONTRACT.md#6-ready-marker)). The producer writes one marker after each complete delivery. The trigger watches only `_ready/` because file-arrival triggers stop working on folders with more than 10,000 files, and landing keeps every file.
 
-```bash
-# once: the folder the trigger watches must exist
-databricks fs mkdir dbfs:/Volumes/music/raw/landing/_ready
+**Deploying happens in GitHub Actions** (`.github/workflows/deploy.yml`): every push to `main` creates the `_ready/` folder if needed, validates the bundle and deploys the jobs. Repository secrets needed: `DATABRICKS_HOST` and `DATABRICKS_TOKEN` (a token allowed to create jobs).
 
-# deploy (repeat after every change)
-databricks bundle validate
-databricks bundle deploy
-
-# run by hand, without waiting for a marker
-databricks bundle run music_bronze
-```
+The first run starts with the next ready marker and loads everything already in landing. To run it earlier, click **Run now** on `music-bronze` in Databricks.
 
 A run with nothing new finishes quickly: Auto Loader decides which files are new, so an extra marker never loads anything twice.
 
