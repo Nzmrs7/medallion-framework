@@ -87,4 +87,8 @@ def main(argv: list[str] | None = None, spark=None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # Exit only on an error: Databricks runs this file inside IPython, where even
+    # sys.exit(0) is reported as a failed run.
+    code = main()
+    if code:
+        sys.exit(code)

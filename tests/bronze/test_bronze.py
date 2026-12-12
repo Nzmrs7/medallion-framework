@@ -232,3 +232,13 @@ def test_entrypoint_refuses_disabled_domains_and_unknown_entities(spark, tmp_pat
     batch = ["--mode", "batch", "--landing-root", str(tmp_path)]
     assert run_bronze.main(["--domain", "human_resource", *batch], spark=spark) == 2
     assert run_bronze.main(["--domain", "music", "--entity", "nope", *batch], spark=spark) == 2
+
+
+def test_files_read_sums_progress_dicts_and_objects():
+    from types import SimpleNamespace
+
+    from framework.bronze.ingest import files_read
+
+    query = SimpleNamespace(recentProgress=[{"numInputRows": 3}, SimpleNamespace(numInputRows=2)])
+    assert files_read(query) == 5
+    assert files_read(SimpleNamespace(recentProgress=[])) == 0

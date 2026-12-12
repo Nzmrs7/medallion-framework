@@ -63,6 +63,14 @@ def run_batch(
     return bronze
 
 
+def files_read(query) -> int:
+    """New files a finished availableNow query read (one input row per file: wholetext)."""
+    total = 0
+    for p in query.recentProgress:
+        total += p["numInputRows"] if isinstance(p, dict) else p.numInputRows
+    return total
+
+
 def run_autoloader(spark: SparkSession, cfg: BronzeConfig, catalog: str) -> None:
     """Databricks mode: append new files to <catalog>.bronze.<entity>."""
     _require_files(cfg)
@@ -72,10 +80,11 @@ def run_autoloader(spark: SparkSession, cfg: BronzeConfig, catalog: str) -> None
         f"CREATE VOLUME IF NOT EXISTS {naming.identifier(catalog, 'catalog')}.raw.checkpoints"
     )
 
+    # On serverless (Spark Connect) this runs in a separate process: use the batch's own
+    # session, and don't rely on its log lines appearing in the run output.
     def write_batch(batch: DataFrame, batch_id: int) -> None:
-        bronze = build(spark, cfg, batch)
+        bronze = build(batch.sparkSession, cfg, batch)
         bronze.write.format("delta").mode("append").option("mergeSchema", True).saveAsTable(table)
-        log.info("%s: batch %d appended to %s", cfg.entity, batch_id, table)
 
     for folder in cfg.folders:
         query = (
@@ -86,4 +95,4 @@ def run_autoloader(spark: SparkSession, cfg: BronzeConfig, catalog: str) -> None
             .start()
         )
         query.awaitTermination()
-        log.info("%s: %s done", cfg.entity, folder)
+        log.info("%s: %s done, %d new file(s) loaded", cfg.entity, folder, files_read(query))

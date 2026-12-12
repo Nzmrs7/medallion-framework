@@ -27,3 +27,9 @@ def test_finds_repo_root_without_dunder_file(tmp_path):
         [sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True, check=True
     )
     assert Path(out.stdout.strip()) == ROOT
+
+
+def test_success_does_not_call_sys_exit():
+    """Databricks reports even sys.exit(0) as a failed run, so success must not exit."""
+    tail = SCRIPT.read_text().split('if __name__ == "__main__":', 1)[1]
+    assert "sys.exit(main())" not in tail and "if code:" in tail
