@@ -26,7 +26,13 @@ schema:
       - {name: gender,       logicalType: string}
       - name: tags
         logicalType: array
-        description: "{tag, count, genre_mbid}; tags with a genre_mbid are MusicBrainz genres"
+        description: Tags with a genre_mbid are MusicBrainz genres
+        items:
+          logicalType: object
+          properties:
+            - {name: tag,        logicalType: string}
+            - {name: count,      logicalType: integer}
+            - {name: genre_mbid, logicalType: string}
       - {name: source_system, logicalType: string, required: true}
 
 customProperties:

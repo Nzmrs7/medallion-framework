@@ -1,4 +1,5 @@
 """Silver: bronze strings → typed, validated, deduplicated tables defined by ODCS contracts.
 
-Not implemented yet: see docs/design.md.
+contract.py (read a contract) → cast.py (transforms + types) → quality.py (warn-only checks)
+→ load.py (append / merge / scd2) ; build.py runs one table end to end.
 """

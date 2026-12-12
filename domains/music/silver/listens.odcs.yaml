@@ -25,7 +25,7 @@ schema:
       - {name: recording_name,   logicalType: string}
       - {name: release_mbid,     logicalType: string}
       - {name: release_group_mbid, logicalType: string}
-      - {name: artist_mbids,     logicalType: array}
+      - {name: artist_mbids,     logicalType: array, items: {logicalType: string}}
       - name: mbid_source
         logicalType: string
         description: "mbid_mapping (matched by ListenBrainz), submitted (sent by the user's app), or null"

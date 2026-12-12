@@ -3,6 +3,7 @@
     landing folder   /Volumes/<catalog>/raw/landing/<folder>/
     checkpoint       /Volumes/<catalog>/raw/checkpoints/bronze/<entity>/<folder>/
     bronze table     <catalog>.bronze.<entity>
+    silver table     <catalog>.silver.<table>
 
 Unity Catalog specifics live here and nowhere else.
 """
@@ -34,3 +35,7 @@ def checkpoint_path(catalog: str, entity: str, folder: str) -> str:
 
 def bronze_table(catalog: str, entity: str) -> str:
     return f"{identifier(catalog, 'catalog')}.bronze.{identifier(entity, 'entity')}"
+
+
+def silver_table(catalog: str, table: str) -> str:
+    return f"{identifier(catalog, 'catalog')}.silver.{identifier(table, 'table')}"

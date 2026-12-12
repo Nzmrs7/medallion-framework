@@ -161,6 +161,14 @@ def test_contract_columns_come_from_bronze_or_a_transform(path):
     assert not missing, f"columns nothing produces: {missing}"
 
 
+@pytest.mark.parametrize("path", CONTRACTS, ids=lambda p: f"{p.parents[1].name}/{p.name}")
+def test_contract_loads_in_the_silver_engine(path):
+    """Types, transforms (known functions, right number of arguments) and quality rules."""
+    from framework.silver.contract import load_contract
+
+    load_contract(path)
+
+
 def _transform_inputs(expression: str) -> set[str]:
     """Column names used by a transform like coalesce(a, seconds_to_ms(b)): every identifier
     that isn't a function name, ignoring quoted arguments such as date formats."""
@@ -191,7 +199,7 @@ def test_bundle_includes_domain_jobs():
 
 
 @pytest.mark.parametrize("path", JOBS, ids=lambda p: p.parent.name)
-def test_job_runs_bronze_for_its_domain_on_ready_marker(path):
+def test_job_runs_bronze_then_silver_for_its_domain_on_ready_marker(path):
     domain_dir = path.parent
     domain = load(domain_dir / "domain.yaml")
     (job,) = load(path)["resources"]["jobs"].values()
@@ -202,9 +210,12 @@ def test_job_runs_bronze_for_its_domain_on_ready_marker(path):
     assert job["max_concurrent_runs"] == 1
 
     env_keys = {e["environment_key"] for e in job["environments"]}
-    for task in job["tasks"]:
+    tasks = {t["task_key"]: t for t in job["tasks"]}
+    assert set(tasks) == {"bronze", "silver"}
+    assert [d["task_key"] for d in tasks["silver"]["depends_on"]] == ["bronze"]
+    for name, task in tasks.items():
         script = (domain_dir / task["spark_python_task"]["python_file"]).resolve()
-        assert script == ROOT / "entrypoints" / "run_bronze.py"
+        assert script == ROOT / "entrypoints" / f"run_{name}.py"
         params = task["spark_python_task"]["parameters"]
         assert params[params.index("--domain") + 1] == domain_dir.name
         assert task["environment_key"] in env_keys

@@ -734,9 +734,9 @@ Consequence: between step 3 and step 5 the v1 tables and dashboard stop refreshi
 ## 17. Build order
 
 1. ✅ **Bronze engine** (done 11 Dec 2026): JSON and CSV readers, envelope unwrap, `record_path`, raw string columns, `_extra`, lineage, structural checks, Auto Loader mode (Databricks) and batch mode (local), `run_bronze` entry point; tested on local Spark with fixtures shaped like the real landing files.
-2. **Silver engine for that entity**: ODCS contract loader, transforms + casts, quality warnings, dedupe, `merge`, `dq_results`.
+2. ✅ **Silver engine** (done 12 Dec 2026, own warn-only checks; DQX later): ODCS contract loader, transforms + casts, quality warnings, dedupe, `merge`, `dq_results`.
 3. **More entities as config only** (artists, users). If the framework is right, each is quick.
-4. **SCD2** load type for `artists`.
+4. ✅ **SCD2** load type for `artists` (done 12 Dec 2026).
 5. **Gold** to `.sql` files + runner; `dim_artist` from SCD2 + point-in-time `fact_listen`; marts; mart contracts.
 6. **Extract configs** in the extraction repo (source YAML + pagination strategies).
 7. **Observability dashboard**, then a **CSV** source to prove reusability.
@@ -754,7 +754,7 @@ The first entity end to end is the real work; every entity after it should mostl
 | Extraction repo name | Keep `music-data-platform` or rename (e.g. `listenbrainz-extractor`) | Rename: it no longer is the whole platform |
 | Gold tool | Own SQL runner, dbt, Lakeflow Declarative Pipelines, SQLMesh | **Leaning dbt** (industry standard, tests/contracts/lineage built in). Depends on SQL warehouse availability and plan. Gold parked until bronze and silver work; write models as plain `SELECT`s so the choice stays cheap to change |
 | S4 quality actions | fail / warn / quarantine per rule | **Decided:** warn only. No `quality_actions`, no quarantine table; rows are loaded and failures recorded |
-| S6 DQX | Use DQX as the check engine, or build our own | Leaning DQX as the engine, with our own small contract → DQX-checks translation (its contract generator supports ODCS v3.0.x only); confirm with a spike |
+| S6 DQX | Use DQX as the check engine, or build our own | **Decided (12 Dec 2026):** own small checks first (`framework/silver/quality.py`), so silver works end to end with nothing extra to install; swap in DQX later as a separate change (only `quality.py` changes) |
 | ~~Data dumps~~ | — | **Out of scope for now** (dropped 10 Dec 2026); revisit only after the API path works end to end |
 | Cross-repo trigger | File arrival trigger, ready marker, archive, extractor triggers job, or two schedules | **Decided:** ready marker in `landing/_ready/` + file arrival trigger on that folder (plain trigger on landing hits the 10,000-file limit) |
 | v2 catalog during migration | `music_v2` side by side, or drop and rebuild `music` directly | Side by side |

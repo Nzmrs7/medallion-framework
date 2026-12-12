@@ -127,7 +127,7 @@ The bronze job starts when a **ready marker** lands in `/Volumes/<catalog>/raw/l
 
 **Deploying happens in GitHub Actions** (`.github/workflows/deploy.yml`): every push to `main` creates the `_ready/` folder if needed, validates the bundle and deploys the jobs. Repository secrets needed: `DATABRICKS_HOST` and `DATABRICKS_TOKEN` (a token allowed to create jobs).
 
-The first run starts with the next ready marker and loads everything already in landing. To run it earlier, click **Run now** on `music-bronze` in Databricks.
+The first run starts with the next ready marker and loads everything already in landing. To run it earlier, click **Run now** on `music-medallion` in Databricks. The job runs bronze, then silver (only if bronze succeeded).
 
 A run with nothing new finishes quickly: Auto Loader decides which files are new, so an extra marker never loads anything twice.
 
@@ -135,7 +135,43 @@ A run with nothing new finishes quickly: Auto Loader decides which files are new
 
 Standard ODCS v3.1.0: columns, `logicalType`, `required`, `primaryKey` + `primaryKeyPosition`, `logicalTypeOptions` and quality rules. Engine settings go in `customProperties`: `source_tables`, `load_type` (`append` / `merge` / `scd2`), `order_by`, `transforms` and `scd2.tracked_columns`. Quality rule failures are **warnings**: rows are still loaded, and the failures are recorded.
 
-`transforms` is where raw bronze strings are interpreted, e.g. `listened_at: epoch_seconds(listened_at)` or `recording_mbid: coalesce(mapped_recording_mbid, submitted_recording_mbid)`. A column without a transform is a plain cast of the bronze column with the same name.
+`transforms` is where raw bronze strings are interpreted, e.g. `listened_at: epoch_seconds(listened_at)` or `recording_mbid: coalesce(mapped_recording_mbid, submitted_recording_mbid)`. A column without a transform is a plain cast of the bronze column with the same name; arrays and objects are parsed from their JSON text, typed by the column's ODCS `items` / `properties`.
+
+| Transform | Does |
+|---|---|
+| `coalesce(a, b, …)` | first non-null, each cast to the column's type |
+| `epoch_seconds(x)` | `"1771414109"` → timestamp |
+| `seconds_to_ms(x)` | `"215.5"` seconds → `215500` |
+| `json_array(x)` | JSON array text → typed array |
+| `mbid_source(mapped, submitted)` | `mbid_mapping`, `submitted` or null |
+| `to_date(x, 'fmt')`, `to_timestamp(x, 'fmt')` | text in a given format → date / timestamp |
+
+Every cast is a `try_` cast (Databricks runs with ANSI mode on), so a bad value becomes null and is reported, never a failed run. A typo or unknown function fails when the contract is loaded (and in CI).
+
+## Running silver
+
+```bash
+# On Databricks (job task after bronze): new bronze rows → <catalog>.silver.<table> (Delta)
+python entrypoints/run_silver.py --domain music
+
+# Locally: bronze Parquet from run_bronze --mode batch → silver Parquet (whole table rebuilt)
+python entrypoints/run_silver.py --domain music --mode local --bronze-root /tmp/bronze --output /tmp/silver
+```
+
+Per table:
+1. **Read new bronze rows**: after the `_ingested_at` recorded in `<catalog>.raw.silver_progress`, up to the newest row present at the start.
+2. **Transform and cast** each column as the contract says.
+3. **Check rows** (warn only): `cast_failed` (value present, unreadable), `required`, `minimum`/`maximum`. Rows with a null primary key are skipped (`primary_key_null`), because they can't be merged.
+4. **Load**: `append`; `merge` (newest row per key by `order_by`; a stored row is replaced only by a newer one); `scd2` (a change in a tracked column closes the current version and opens a new one, `valid_from` / `valid_to` / `is_current`; other columns overwrite the current version).
+5. **Check the table**: the contract's `quality` rules, e.g. `rowCount > 0`.
+6. **Record** every check in `<catalog>.raw.dq_results` (status `pass` / `warn`), then the progress.
+
+Every load is safe to repeat, so a failed run is just run again. Silver keeps the lineage columns (`_source_file`, `_run_id`, `_page`, `_record_index`, `_extracted_at`, `_ingested_at`), so any silver row traces back to its landing file.
+
+```sql
+-- warnings from the latest runs
+SELECT * FROM music.raw.dq_results WHERE status = 'warn' ORDER BY checked_at DESC;
+```
 
 ## Validation
 

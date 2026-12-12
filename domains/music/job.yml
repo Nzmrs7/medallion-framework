@@ -1,4 +1,4 @@
-# Bronze job for the music domain.
+# Music domain job: bronze, then silver.
 #
 # Started by the ready marker: music-data-platform writes one small file to
 # /Volumes/music/raw/landing/_ready/ after every complete delivery (LANDING_CONTRACT.md §6).
@@ -7,8 +7,8 @@
 # Auto Loader still decides which landing files are new; the marker only decides when.
 resources:
   jobs:
-    music_bronze:
-      name: music-bronze
+    music_medallion:
+      name: music-medallion
       max_concurrent_runs: 1 # a marker landing mid-run queues one more run, never two at once
       queue:
         enabled: true
@@ -24,6 +24,15 @@ resources:
           environment_key: default
           spark_python_task:
             python_file: ../../entrypoints/run_bronze.py
+            parameters: ["--domain", "music"]
+
+        # Runs only after bronze succeeded: new bronze rows → silver.listens, silver.artists.
+        - task_key: silver
+          depends_on:
+            - task_key: bronze
+          environment_key: default
+          spark_python_task:
+            python_file: ../../entrypoints/run_silver.py
             parameters: ["--domain", "music"]
 
       environments:
