@@ -18,7 +18,17 @@ import logging
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+
+def _this_file() -> Path:
+    """This script's path. Serverless Databricks runs it with exec(), which doesn't set
+    __file__; the script path is still passed as sys.argv[0]."""
+    try:
+        return Path(__file__)
+    except NameError:
+        return Path(sys.argv[0])
+
+
+ROOT = _this_file().resolve().parents[1]
 if str(ROOT) not in sys.path:  # a Databricks Python-file task only puts this file's folder on it
     sys.path.insert(0, str(ROOT))
 
