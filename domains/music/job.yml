@@ -9,6 +9,8 @@ resources:
   jobs:
     music_medallion:
       name: music-medallion
+      tags:
+        domain: music # filter Jobs & Pipelines by tag; also shows in billing
       max_concurrent_runs: 1 # a marker landing mid-run queues one more run, never two at once
       queue:
         enabled: true

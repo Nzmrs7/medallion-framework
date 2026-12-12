@@ -208,6 +208,7 @@ def test_job_runs_bronze_then_silver_for_its_domain_on_ready_marker(path):
     assert trigger["pause_status"] == "UNPAUSED"
     assert trigger["file_arrival"]["url"] == f"/Volumes/{domain['catalog']}/raw/landing/_ready/"
     assert job["max_concurrent_runs"] == 1
+    assert job["tags"]["domain"] == domain_dir.name
 
     env_keys = {e["environment_key"] for e in job["environments"]}
     tasks = {t["task_key"]: t for t in job["tasks"]}
