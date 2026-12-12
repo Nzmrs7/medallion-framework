@@ -125,7 +125,9 @@ What a run does, per entity:
 
 The bronze job starts when a **ready marker** lands in `/Volumes/<catalog>/raw/landing/_ready/` ([landing contract §6](LANDING_CONTRACT.md#6-ready-marker)). The producer writes one marker after each complete delivery. The trigger watches only `_ready/` because file-arrival triggers stop working on folders with more than 10,000 files, and landing keeps every file.
 
-**Deploying happens in GitHub Actions** (`.github/workflows/deploy.yml`): every push to `main` creates the `_ready/` folder if needed, validates the bundle and deploys the jobs. Repository secrets needed: `DATABRICKS_HOST` and `DATABRICKS_TOKEN` (a token allowed to create jobs).
+**Deploying happens in GitHub Actions** (`.github/workflows/deploy.yml`): every push to `main` creates the `_ready/` folder if needed, validates the bundle and deploys the jobs.
+
+It signs in **without a stored token**: GitHub gives each run a short-lived OIDC token (a JWT naming this repo and branch), and the Databricks CLI exchanges it for a short-lived Databricks token as a service principal whose federation policy trusts exactly that subject. Jobs then run as that service principal. Repository settings: secret `DATABRICKS_HOST`; variables `DATABRICKS_CLIENT_ID` (the service principal's application ID) and `ALERT_EMAIL` (who gets failure emails).
 
 The first run starts with the next ready marker and loads everything already in landing. To run it earlier, click **Run now** on `music-medallion` in Databricks. The job runs bronze, then silver (only if bronze succeeded).
 
