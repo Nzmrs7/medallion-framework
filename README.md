@@ -52,7 +52,7 @@ medallion-framework/
 ├── domains/                   DEFINITIONS, one folder per domain
 │   ├── music/
 │   │   ├── domain.yaml        catalog, owner, enabled
-│   │   ├── job.yml            Databricks job: bronze, started by the ready marker
+│   │   ├── job.yml            Databricks job: bronze → silver → gold job, started by the ready marker
 │   │   ├── bronze/            user_listens.yaml, artists.yaml
 │   │   └── silver/            listens.odcs.yaml, artists.odcs.yaml
 │   └── human_resource/        placeholder: database source
@@ -184,7 +184,7 @@ All configuration is YAML (2-space indentation, values that could be misread are
 - each contract has a primary key (positions 1, 2, 3…, all required), a valid load type, SCD2 tracked columns that exist
 - each contract's sources are bronze tables of the same domain, every silver column is produced by a bronze column or a transform, and every transform only uses columns bronze has
 - **enabled** domains contain no `<placeholder>` values
-- each `job.yml` runs bronze for its own domain, and its file-arrival trigger watches that domain's `landing/_ready/`
+- each `job.yml` runs bronze then silver for its own domain (optionally followed by a `gold` task that starts the domain's gold job), and its file-arrival trigger watches that domain's `landing/_ready/`
 
 ## Development
 
