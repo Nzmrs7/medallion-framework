@@ -127,7 +127,7 @@ The bronze job starts when a **ready marker** lands in `/Volumes/<catalog>/raw/l
 
 **Deploying happens in GitHub Actions** (`.github/workflows/deploy.yml`): every push to `main` creates the `_ready/` folder if needed, validates the bundle and deploys the jobs.
 
-It signs in **without a stored token**: GitHub gives each run a short-lived OIDC token (a JWT naming this repo and branch), and the Databricks CLI exchanges it for a short-lived Databricks token as a service principal whose federation policy trusts exactly that subject. Jobs then run as that service principal. Repository settings: secret `DATABRICKS_HOST`; variables `DATABRICKS_CLIENT_ID` (the service principal's application ID) and `ALERT_EMAIL` (who gets failure emails).
+It signs in as the `github-deploy` **service principal** with OAuth M2M: its client ID and OAuth secret are exchanged for a Databricks token that lasts an hour, and jobs then run as that service principal. (GitHub OIDC, with no stored secret at all, needs account-level federation policies, which Databricks Free Edition doesn't offer.) Repository settings: secrets `DATABRICKS_HOST` and `DATABRICKS_CLIENT_SECRET`; variables `DATABRICKS_CLIENT_ID` (the service principal's application ID) and `ALERT_EMAIL` (who gets failure emails).
 
 The first run starts with the next ready marker and loads everything already in landing. To run it earlier, click **Run now** on `music-medallion` in Databricks. The job runs bronze, then silver (only if bronze succeeded).
 

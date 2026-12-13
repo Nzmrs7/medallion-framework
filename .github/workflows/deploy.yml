@@ -12,28 +12,22 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  id-token: write # GitHub issues this run a short-lived OIDC token (a JWT)
   contents: read
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    # No Databricks secret: the CLI swaps GitHub's JWT for a short-lived Databricks token, as
-    # the service principal whose federation policy trusts this repo and branch.
+    # OAuth M2M: the CLI exchanges the service principal's client ID and secret for a
+    # Databricks token that lasts an hour. (GitHub OIDC needs account-level federation
+    # policies, which Databricks Free Edition doesn't offer.)
     env:
-      DATABRICKS_AUTH_TYPE: github-oidc
+      DATABRICKS_AUTH_TYPE: oauth-m2m
       DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
       DATABRICKS_CLIENT_ID: ${{ vars.DATABRICKS_CLIENT_ID }}
+      DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
       BUNDLE_VAR_alert_email: ${{ vars.ALERT_EMAIL }}
     steps:
       - uses: actions/checkout@v4
-      # Prints the subject Databricks must trust (the JWT's claims, never the token itself).
-      - name: Show this run's OIDC subject
-        run: |
-          TOKEN=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -r .value)
-          PAYLOAD=$(echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+')
-          while [ $(( ${#PAYLOAD} % 4 )) -ne 0 ]; do PAYLOAD="$PAYLOAD="; done
-          echo "$PAYLOAD" | base64 -d | jq '{sub, aud, iss}'
       - uses: databricks/setup-cli@main
       # The bronze trigger watches this folder; creating it again is harmless.
       - name: Create the ready-marker folder
