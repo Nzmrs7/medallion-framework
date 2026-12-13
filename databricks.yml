@@ -8,6 +8,10 @@
 bundle:
   name: medallion-framework
 
+variables:
+  alert_email:
+    description: Who gets job failure emails (GitHub variable ALERT_EMAIL). Jobs are deployed by a service principal, which has no mailbox.
+
 include:
   - domains/*/job.yml
 
