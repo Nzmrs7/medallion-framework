@@ -1,4 +1,4 @@
-# Music domain job: bronze, then silver.
+# Music domain job: bronze, then silver, then gold (the music-gold job in music-analytics).
 #
 # Started by the ready marker: music-data-platform writes one small file to
 # /Volumes/music/raw/landing/_ready/ after every complete delivery (LANDING_CONTRACT.md §6).
@@ -36,6 +36,14 @@ resources:
           spark_python_task:
             python_file: ../../entrypoints/run_silver.py
             parameters: ["--domain", "music"]
+
+        # Runs only after silver succeeded: starts the music-gold job (dbt, music-analytics repo).
+        # A failed dbt build fails this task, so the whole run shows as failed in one place.
+        - task_key: gold
+          depends_on:
+            - task_key: silver
+          run_job_task:
+            job_id: ${var.gold_job_id}
 
       environments:
         - environment_key: default

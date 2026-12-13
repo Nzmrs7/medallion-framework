@@ -11,6 +11,10 @@ bundle:
 variables:
   alert_email:
     description: Who gets job failure emails (GitHub variable ALERT_EMAIL). Jobs are deployed by a service principal, which has no mailbox.
+  gold_job_id:
+    description: The music-gold job (music-analytics repo), found by name at deploy time. Deploy music-analytics first so it exists.
+    lookup:
+      job: music-gold
 
 include:
   - domains/*/job.yml

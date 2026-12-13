@@ -199,7 +199,7 @@ def test_bundle_includes_domain_jobs():
 
 
 @pytest.mark.parametrize("path", JOBS, ids=lambda p: p.parent.name)
-def test_job_runs_bronze_then_silver_for_its_domain_on_ready_marker(path):
+def test_job_runs_bronze_then_silver_then_optional_gold_on_ready_marker(path):
     domain_dir = path.parent
     domain = load(domain_dir / "domain.yaml")
     (job,) = load(path)["resources"]["jobs"].values()
@@ -212,8 +212,12 @@ def test_job_runs_bronze_then_silver_for_its_domain_on_ready_marker(path):
 
     env_keys = {e["environment_key"] for e in job["environments"]}
     tasks = {t["task_key"]: t for t in job["tasks"]}
-    assert set(tasks) == {"bronze", "silver"}
+    assert {"bronze", "silver"} <= set(tasks) <= {"bronze", "silver", "gold"}
     assert [d["task_key"] for d in tasks["silver"]["depends_on"]] == ["bronze"]
+    if "gold" in tasks:  # optional: starts the domain's gold job (another repo) after silver
+        gold = tasks.pop("gold")
+        assert [d["task_key"] for d in gold["depends_on"]] == ["silver"]
+        assert gold["run_job_task"]["job_id"].startswith("${var.")
     for name, task in tasks.items():
         script = (domain_dir / task["spark_python_task"]["python_file"]).resolve()
         assert script == ROOT / "entrypoints" / f"run_{name}.py"
